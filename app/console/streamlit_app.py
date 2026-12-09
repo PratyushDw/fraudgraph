@@ -15,7 +15,7 @@ import pandas as pd
 import streamlit as st
 
 PROJECT_ID = (os.environ.get("FRAUDGRAPH_PROJECT_ID")
-              or os.environ.get("GOOGLE_CLOUD_PROJECT") or "fraudgraph")
+              or os.environ.get("GOOGLE_CLOUD_PROJECT") or "")
 DATASET = "fraudgraph"
 RISK_THRESHOLD = 60
 
@@ -26,7 +26,7 @@ st.set_page_config(page_title="FraudGraph — Analyst Console", page_icon="🕸�
 @st.cache_resource
 def bq():
     from google.cloud import bigquery
-    return bigquery.Client(project=PROJECT_ID)
+    return bigquery.Client(project=PROJECT_ID or None)
 
 
 @st.cache_data(ttl=120, show_spinner=False)
@@ -35,7 +35,7 @@ def q(sql: str) -> pd.DataFrame:
 
 
 def table(name: str) -> str:
-    return f"`{PROJECT_ID}.{DATASET}.{name}`"
+    return f"`{PROJECT_ID}.{DATASET}.{name}`" if PROJECT_ID else f"`{DATASET}.{name}`"
 
 
 st.title("🕸️ FraudGraph — Fraud-Ring Investigation Desk")

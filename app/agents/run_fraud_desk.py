@@ -24,20 +24,20 @@ import re
 import sys
 
 os.environ.setdefault("GOOGLE_GENAI_USE_VERTEXAI", "TRUE")
-os.environ.setdefault("GOOGLE_CLOUD_PROJECT",
-                      os.environ.get("FRAUDGRAPH_PROJECT_ID", "fraudgraph"))
+if os.environ.get("FRAUDGRAPH_PROJECT_ID"):
+    os.environ.setdefault("GOOGLE_CLOUD_PROJECT", os.environ["FRAUDGRAPH_PROJECT_ID"])
 os.environ.setdefault("GOOGLE_CLOUD_LOCATION", "global")
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
 from google.adk import Runner
 from google.adk.sessions import InMemorySessionService
-from google.adk.workflow.utils import _workflow_hitl_utils as hitl_utils
 from google.genai import types
 
 from app.agents.fraud_desk.agent import MODEL, build_fraud_desk
 
-PROJECT_ID = os.environ["GOOGLE_CLOUD_PROJECT"]
+PROJECT_ID = (os.environ.get("FRAUDGRAPH_PROJECT_ID")
+              or os.environ.get("GOOGLE_CLOUD_PROJECT") or "")
 DATASET = "fraudgraph"
 APP = "fraud_desk"
 
@@ -50,7 +50,7 @@ def verify_citations(casefile_md: str, project_id: str = PROJECT_ID):
     """Grounding gate: every txn_id / account_id cited must exist in BigQuery.
     Returns (txn_ids, missing_txns, missing_accounts)."""
     from google.cloud import bigquery
-    client = bigquery.Client(project=project_id)
+    client = bigquery.Client(project=project_id or None)
     txn_ids = sorted(set(re.findall(r"\bT\d{3,}\b", casefile_md)))
     acct_ids = sorted(set(re.findall(r"\bA\d{3,}\b", casefile_md)))
     missing_t, missing_a = [], []
@@ -108,7 +108,8 @@ async def generate_case_file(ring_id=None):
 def persist(casefile_md, ring_id, decision, note, txn_ids, project_id=PROJECT_ID):
     """Write case_files + analyst_decisions via free-tier load jobs."""
     from google.cloud import bigquery
-    client = bigquery.Client(project=project_id)
+    client = bigquery.Client(project=project_id or None)
+    target_project = project_id or client.project
     now = datetime.datetime.now(datetime.timezone.utc).isoformat()
     a = re.search(r"Recommended Action.*?\b(" + "|".join(VALID_ACTIONS) + r")\b",
                   casefile_md, re.S | re.I)
@@ -130,7 +131,7 @@ def persist(casefile_md, ring_id, decision, note, txn_ids, project_id=PROJECT_ID
         [{"ring_id": ring_id, "created_at": now, "pattern": pattern,
           "narrative_md": casefile_md, "evidence_txn_ids": txn_ids,
           "recommended_action": action, "model": MODEL, "status": status}],
-        f"{project_id}.{DATASET}.case_files",
+        f"{target_project}.{DATASET}.case_files",
         job_config=bigquery.LoadJobConfig(schema=cf_schema)).result()
 
     ad_schema = [bigquery.SchemaField("ring_id", "STRING"),
@@ -139,7 +140,7 @@ def persist(casefile_md, ring_id, decision, note, txn_ids, project_id=PROJECT_ID
                  bigquery.SchemaField("decided_at", "TIMESTAMP")]
     client.load_table_from_json(
         [{"ring_id": ring_id, "decision": decision, "note": note, "decided_at": now}],
-        f"{project_id}.{DATASET}.analyst_decisions",
+        f"{target_project}.{DATASET}.analyst_decisions",
         job_config=bigquery.LoadJobConfig(schema=ad_schema)).result()
     return {"status": status, "action": action, "pattern": pattern}
 

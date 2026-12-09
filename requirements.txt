@@ -9,7 +9,6 @@ google-cloud-bigquery==3.42.1
 google-cloud-bigquery-storage==2.34.0
 google-cloud-storage==3.12.0
 db-dtypes==1.7.0
-pyvis==0.3.2
 matplotlib==3.11.0
 
 # Generator / data handling

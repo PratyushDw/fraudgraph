@@ -114,10 +114,14 @@ python app/agents/run_fraud_desk.py            # investigates the top ring
 streamlit run app/console/streamlit_app.py
 ```
 
-Deploying the console is one command from the repo root:
+Deploying the console to Cloud Run is optional (the hackathon GCP resources —
+GCS bucket, BigQuery dataset, and Cloud Run service — were torn down after the
+event). To deploy against your own GCP project from the repo root:
 
 ```bash
 gcloud run deploy fraudgraph-console --source . --region asia-south1 \
+  --service-account "fraudgraph-app@${PROJECT_ID}.iam.gserviceaccount.com" \
+  --set-env-vars "FRAUDGRAPH_PROJECT_ID=${PROJECT_ID},GOOGLE_CLOUD_PROJECT=${PROJECT_ID}" \
   --allow-unauthenticated --memory 1Gi
 ```
 
