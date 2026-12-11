@@ -1,5 +1,8 @@
-# Generated data (recreate with generator/generate.py)
-data/
+# Generated data (recreate with generator/generate.py); the small Demo Sample
+# fixture under data/demo_sample/ is committed
+data/*
+!data/demo_sample/
+!data/demo_sample/**
 
 # Secrets & credentials
 .env

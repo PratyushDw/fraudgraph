@@ -160,12 +160,14 @@ async def main():
     print("\n===== CASE FILE =====\n" + res["casefile_md"])
 
     if not res["casefile_md"]:
-        print("FATAL: no case file produced"); sys.exit(2)
+        print("FATAL: no case file produced")
+        sys.exit(2)
     print(f"\n[verify] cited txn_ids: {len(res['txn_ids'])} | "
           f"missing txns: {res['missing_txns'] or 'none'} | "
           f"missing accounts: {res['missing_accounts'] or 'none'}")
     if res["missing_txns"] or res["missing_accounts"]:
-        print("GROUNDING VIOLATION — IDs not in BigQuery. Not persisting."); sys.exit(3)
+        print("GROUNDING VIOLATION — IDs not in BigQuery. Not persisting.")
+        sys.exit(3)
 
     decision = args.decision or (input(
         "\nAnalyst decision [approve/reject/escalate]: ").strip() or "escalate")

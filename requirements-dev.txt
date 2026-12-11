@@ -1,0 +1,6 @@
+# Dev / CI only — install alongside requirements.txt; not part of the console image.
+pytest==9.2.0
+ruff==0.17.6
+# used by the offline notebook smoke test (benchmark harness + NetworkX PageRank backend)
+psutil==7.2.2
+scipy==1.17.1

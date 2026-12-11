@@ -8,60 +8,104 @@ is too slow for a same-day freeze decision.
 
 FraudGraph does two things about that:
 
-1. **Detects rings on a GPU.** cuDF + cuGraph run the six benchmarked stages
-   (load, ETL, graph build, WCC, Louvain, PageRank) over a 10M-edge transaction
-   graph in about 7 seconds; the same stages in pandas + NetworkX take over
-   6 minutes on the same machine. GPU-only ring detection (Leiden and ring
-   extraction) adds about 5.6 seconds at 10M.
-2. **Investigates them with agents.** An ADK workflow (Gemini 2.5 Flash on
-   Vertex AI) triages the queue, pulls the evidence out of BigQuery through
-   parameterized SQL tools, and writes a SAR-style case file where every claim
-   cites a real transaction ID. A human analyst approves, rejects or escalates —
-   the agent never acts on its own.
+1. **Detects rings on a GPU.** cuDF + cuGraph run five like-for-like stages
+   (load, ETL, graph build, WCC, PageRank) over a 10M-edge transaction graph in
+   3.2 seconds on a Colab T4, about 45× faster than pandas + NetworkX (142
+   seconds) on the same machine. GPU-only ring detection (seeded Leiden and ring
+   extraction) adds 4.3 seconds at 10M.
+2. **Investigates them with agents.** An ADK workflow (Gemini on Vertex AI)
+   triages the queue, pulls the evidence out of BigQuery through parameterized
+   SQL tools, and writes a SAR-style case file where every claim cites a real
+   transaction ID. A human analyst approves, rejects or escalates — the agent
+   never acts on its own.
 
 **Console:** deployed on Cloud Run for the hackathon (July 2026) and since taken
-down; screenshots are in `assets/screenshots/`.
+down; screenshots below and in `assets/screenshots/`.
 
 Built solo for the Google Gen AI Academy APAC Cohort 2 hackathon, Problem
 Statement 2 (NVIDIA acceleration track).
 
 ## Results
 
-Benchmark on a Colab T4 VM — its own CPU vs its own GPU, cold runs, identical
-logical operations on both engines. Full per-stage rows live in the
-`benchmarks` BigQuery table; the notebook that produced them is in this repo.
+Fresh seeded run on a Colab T4 VM (11 Dec 2026): its own CPU vs its own GPU,
+cold runs, identical logical operations on both engines, `SEED = 42`. Every
+number below comes from
+[benchmarks/t4_colab_results.csv](benchmarks/t4_colab_results.csv); per-stage
+rows are in [benchmarks/t4_colab_stages.csv](benchmarks/t4_colab_stages.csv).
+
+Five matched stages: load, ETL/features, graph build, WCC, PageRank.
 
 | edges | GPU (cuDF + cuGraph) | CPU (pandas + NetworkX) | speedup |
 |------:|---------------------:|------------------------:|--------:|
-|    1M |                 2.5s |                    20.4s |      8× |
-|   10M |                 7.0s |                   380.6s |     54× |
-|   20M |                10.3s |     exceeds VM memory    |       — |
+|    1M |                 1.2s |                   16.9s |   14.5× |
+|   10M |                 3.2s |                  142.0s |   44.6× |
+|   20M |                 3.8s | not run (exceeds Colab RAM) |    — |
 
-Detection quality, measured against the generator's ground-truth labels:
-**precision 0.92, recall 0.40** at the default risk threshold on the submitted
-1M-edge run. Precision is what
-matters operationally — when the console flags a ring, it is almost always real.
-Recall is bounded by a known limitation: dispersal-mule accounts connect to a
-shared source rather than to each other, so community detection alone can't see
-them as a group. That's the first thing I'd attack with more time.
+**Quote the 10M figure.** Across the Colab sessions I ran, the five-stage
+speedup was 44.6–50.3× at 10M but 3.7–14.5× at 1M, where GPU start-up cost and
+CPU timing noise dominate. Read the speedups as an order of magnitude, not a
+constant.
 
-One implementation note worth knowing: cuGraph's Louvain collapses to singleton
-communities on this graph (a handful of merchant super-hubs dominate the
-modularity term). Ring detection therefore uses **Leiden** on a hub-pruned graph,
-which was built to fix exactly that failure mode. Louvain still gets benchmarked
-on both engines since it's the standard like-for-like comparison.
+**Why Louvain is left out of the headline.** Louvain is timed on both engines,
+and the chart below includes it. But at 1M, cuGraph's Louvain collapsed to
+singletons on this graph (51,693 communities for 51,693 accounts, modularity
+−0.015), so it finished almost at once with nothing merged, while NetworkX's
+Louvain ran for 15s at 1M and 237s at 10M. Timing those against each other
+isn't like-for-like. (Community counts weren't recorded at 10M and 20M.) With
+Louvain included, all six stages take 1.3s vs 31.9s at 1M (25×), 3.7s vs 379.4s
+at 10M (104×), and 8.8s on the GPU at 20M.
+
+**Detection quality** at 1M edges, against the generator's ground-truth labels
+(risk score ≥ 60): **precision 0.77, recall 0.34** — 761 accounts flagged in 28
+rings, 588 of them true mules out of 1,734. The detection settings (hub cut
+`max(8, int(n_accounts × 0.00015))`, risk threshold, ring-size window) were
+fixed before the run and not tuned on ground truth.
+
+- **Repeatable:** at all three scales the notebook rebuilds the detection graph
+  from scratch and reruns seeded Leiden; the partition and the flagged accounts
+  were identical both times.
+- **10M and 20M are reported as compute benchmarks only.** The rule set before
+  the run was to publish 10M/20M detection metrics only if both cleared
+  precision 0.80; 10M came in at 0.76, so neither is quoted here (the measured
+  values are in the CSV).
+- **Recall is the known weak spot.** Dispersal-mule accounts connect to a
+  shared source rather than to each other, so community detection alone can't
+  see them as a group. That's the first thing I'd attack with more time.
+
+For the record, the hackathon submission showed GPU 2.5s / CPU 20.4s at 1M,
+7.0s / 380.6s at 10M and precision 0.92 / recall 0.40 (submitted run, 5 Jul 2026
+console screenshot). That run used unseeded Leiden, so the committed notebook
+does not reproduce it; the numbers above are what it does reproduce.
+
+Ring detection runs seeded **Leiden** on a graph with the top-degree merchant
+hubs removed, since those hubs are what stop Louvain from merging anything. The
+graph is built deterministically (vertex ids in sorted account order, no cuGraph
+renumbering), which is what makes the seeded run repeatable.
 
 ![Benchmark](assets/benchmark_chart.png)
+
+*Chart: all six stages, Louvain included, as produced by the executed notebook.*
+
+## Console (July 2026 hackathon build)
+
+Screenshots from the Cloud Run deployment, with agents on Gemini 2.5 Flash
+(submitted run, 5 Jul 2026 console screenshots). The ring IDs and figures in
+them come from that run, not the seeded run above.
+
+| Ring queue | Ring detail + money-flow subgraph | Case file |
+|---|---|---|
+| ![Ring queue](assets/screenshots/02_ring_queue.png) | ![Ring detail](assets/screenshots/03_ring_detail_subgraph.png) | ![Case file](assets/screenshots/04_casefile_narrative.png) |
 
 ## Architecture
 
 ![Architecture](assets/architecture.svg)
 
 - **Google Cloud:** BigQuery (single source of truth for transactions, rings,
-  case files and decisions), Cloud Storage (Parquet data lake), Cloud Run
-  (console), Vertex AI (Gemini 2.5 Flash)
+  case files and decisions), Vertex AI (Gemini; model set by `FRAUDGRAPH_MODEL`),
+  Cloud Run for the console during the hackathon. The July build ran Gemini
+  2.5 Flash.
 - **NVIDIA:** cuDF for the ETL/feature stage, cuGraph for WCC / Louvain /
-  PageRank / Leiden, on a T4
+  PageRank / Leiden, on a Colab T4
 - **Agents:** google-adk 2.3 workflow (triage → investigator → case-file →
   human approval as a workflow interrupt), with MCP Toolbox for Databases as
   the tool layer — the agents can only run the four parameterized queries in
@@ -87,6 +131,16 @@ standardizes on synthetic generation. Controlling the generator also means the
 fraud is labelled, so the precision/recall numbers above are measured, not
 estimated. None of the amounts or rates here represent real-world statistics.
 
+**Demo Sample (subset of 1M graph)** — [data/demo_sample/](data/demo_sample/) is
+a small, coherent slice of the seeded 1M run, exported by the notebook: 22
+detected rings covering all five fraud topologies (plus two that match no
+single topology: one 4% mules, one 43%), every transaction inside those rings,
+capped traffic to their direct neighbours — 10,307 accounts and 22,142
+transactions in 0.7 MB of Parquet. Rings were picked for topology coverage, so
+some score below the flagging threshold. Ground-truth columns are kept for
+offline evaluation only; [manifest.json](data/demo_sample/manifest.json)
+records how it was built.
+
 ## Running it yourself
 
 ```bash
@@ -96,8 +150,9 @@ pip install -r requirements.txt
 python generator/generate.py --edges 1e6 --out data/1m --seed 42
 
 # 2. GPU pipeline + benchmark: open notebooks/01_gpu_pipeline_benchmark.ipynb
-#    on Colab with a T4 runtime and run top to bottom. DATA_SOURCE="generate"
-#    works without any GCP setup.
+#    on Colab with a T4 runtime, set SCALE ("1m" | "10m" | "20m") and Run all,
+#    one scale per session (Runtime -> Restart session in between). No GCP
+#    needed: results are written to fraudgraph_outputs/ and downloaded as a zip.
 
 # 3. GCP setup (BigQuery dataset + tables, bucket, service account)
 export PROJECT_ID=<project> BUCKET=<unique-bucket-name>
@@ -130,10 +185,13 @@ gcloud run deploy fraudgraph-console --source . --region asia-south1 \
 ```
 generator/generate.py                     synthetic transaction-graph generator
 notebooks/01_gpu_pipeline_benchmark.ipynb GPU pipeline + CPU-vs-GPU benchmark
+benchmarks/                               seeded Colab T4 results (per scale, per stage)
+data/demo_sample/                         Demo Sample (subset of 1M graph), Parquet
 app/agents/                               ADK workflow, tools.yaml, CLI runner
 app/console/streamlit_app.py              analyst console (Cloud Run)
 infra/                                    BigQuery DDL + one-shot setup scripts
 assets/                                   architecture diagram, benchmark chart
+tests/                                    offline tests (pytest, no GPU / GCP)
 Dockerfile                                console + toolbox container
 ```
 

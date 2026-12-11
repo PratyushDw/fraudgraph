@@ -1,0 +1,237 @@
+{
+  "label": "Demo Sample (subset of 1M graph)",
+  "source_run_id": "bench-1m-20261211T153635",
+  "source_scale": "1m",
+  "seed": 42,
+  "generator_sha256": "fab00c4bd497064e2651accbd96f014c95e6571389ea234b923ebfa88720a6a8",
+  "repo_commit": "9a0a270ac8485019280cb87df5962a898a9658af",
+  "notebook_version": "2026-12-11-deterministic-graph",
+  "hub_drop_top": 8,
+  "risk_threshold": 60,
+  "rings": 22,
+  "topologies_covered": [
+    "CHAIN",
+    "CYCLE",
+    "DISPERSE",
+    "DORMANT",
+    "SMURF"
+  ],
+  "txn_caps": {
+    "per_member_outside_ring": 40,
+    "per_neighbour": 30
+  },
+  "selection": "per injected topology, the highest-risk detected communities that are at least half GT mules of it (labels used for coverage only), plus top-scoring communities not at least half one topology (mixed or mostly legitimate), topped up by risk; ring-internal txns in full, other member and 1-hop neighbour txns capped per account",
+  "rows": {
+    "accounts": 10307,
+    "transactions": 22142,
+    "ring_assignments": 898,
+    "ring_features": 22
+  },
+  "bytes_without_benchmarks": 700736,
+  "ground_truth_fields": [
+    "accounts.is_mule_gt",
+    "transactions.is_fraud_gt",
+    "ring_assignments rows with method='ground_truth'"
+  ],
+  "ground_truth_note": "kept for offline evaluation only; never exposed to agents",
+  "rings_selected": [
+    {
+      "comm": 81,
+      "ring_id": "R-bench-1m-20261211T153635-81",
+      "pattern_label": "SMURF_FAN_IN",
+      "risk_score": 79.9,
+      "n_accounts": 40,
+      "total_amount": 728437.73,
+      "gt_topology": "SMURF"
+    },
+    {
+      "comm": 37,
+      "ring_id": "R-bench-1m-20261211T153635-37",
+      "pattern_label": "MULE_CHAIN",
+      "risk_score": 51.6,
+      "n_accounts": 32,
+      "total_amount": 335379.34,
+      "gt_topology": "DISPERSE"
+    },
+    {
+      "comm": 78,
+      "ring_id": "R-bench-1m-20261211T153635-78",
+      "pattern_label": "CYCLE",
+      "risk_score": 73.3,
+      "n_accounts": 8,
+      "total_amount": 1651631.3699999999,
+      "gt_topology": "CYCLE"
+    },
+    {
+      "comm": 87,
+      "ring_id": "R-bench-1m-20261211T153635-87",
+      "pattern_label": "MULE_CHAIN",
+      "risk_score": 76.4,
+      "n_accounts": 8,
+      "total_amount": 1027670.0299999999,
+      "gt_topology": "CHAIN"
+    },
+    {
+      "comm": 98,
+      "ring_id": "R-bench-1m-20261211T153635-98",
+      "pattern_label": "DORMANT_BURST",
+      "risk_score": 73.0,
+      "n_accounts": 18,
+      "total_amount": 219023.48,
+      "gt_topology": "DORMANT"
+    },
+    {
+      "comm": 89,
+      "ring_id": "R-bench-1m-20261211T153635-89",
+      "pattern_label": "SMURF_FAN_IN",
+      "risk_score": 78.3,
+      "n_accounts": 41,
+      "total_amount": 644931.2399999999,
+      "gt_topology": "SMURF"
+    },
+    {
+      "comm": 42,
+      "ring_id": "R-bench-1m-20261211T153635-42",
+      "pattern_label": "MULE_CHAIN",
+      "risk_score": 47.9,
+      "n_accounts": 22,
+      "total_amount": 184328.88,
+      "gt_topology": "DISPERSE"
+    },
+    {
+      "comm": 96,
+      "ring_id": "R-bench-1m-20261211T153635-96",
+      "pattern_label": "CYCLE",
+      "risk_score": 72.4,
+      "n_accounts": 7,
+      "total_amount": 1313565.3099999998,
+      "gt_topology": "CYCLE"
+    },
+    {
+      "comm": 84,
+      "ring_id": "R-bench-1m-20261211T153635-84",
+      "pattern_label": "MULE_CHAIN",
+      "risk_score": 53.6,
+      "n_accounts": 10,
+      "total_amount": 963823.7100000001,
+      "gt_topology": "CHAIN"
+    },
+    {
+      "comm": 95,
+      "ring_id": "R-bench-1m-20261211T153635-95",
+      "pattern_label": "SMURF_FAN_IN",
+      "risk_score": 65.6,
+      "n_accounts": 20,
+      "total_amount": 266894.87,
+      "gt_topology": "DORMANT"
+    },
+    {
+      "comm": 99,
+      "ring_id": "R-bench-1m-20261211T153635-99",
+      "pattern_label": "DORMANT_BURST",
+      "risk_score": 78.0,
+      "n_accounts": 39,
+      "total_amount": 501141.7100000001,
+      "gt_topology": "SMURF"
+    },
+    {
+      "comm": 56,
+      "ring_id": "R-bench-1m-20261211T153635-56",
+      "pattern_label": "MULE_CHAIN",
+      "risk_score": 47.8,
+      "n_accounts": 24,
+      "total_amount": 96077.22,
+      "gt_topology": "DISPERSE"
+    },
+    {
+      "comm": 91,
+      "ring_id": "R-bench-1m-20261211T153635-91",
+      "pattern_label": "CYCLE",
+      "risk_score": 72.3,
+      "n_accounts": 7,
+      "total_amount": 1588583.88,
+      "gt_topology": "CYCLE"
+    },
+    {
+      "comm": 75,
+      "ring_id": "R-bench-1m-20261211T153635-75",
+      "pattern_label": "MULE_CHAIN",
+      "risk_score": 48.4,
+      "n_accounts": 8,
+      "total_amount": 579939.54,
+      "gt_topology": "CHAIN"
+    },
+    {
+      "comm": 86,
+      "ring_id": "R-bench-1m-20261211T153635-86",
+      "pattern_label": "SMURF_FAN_IN",
+      "risk_score": 60.8,
+      "n_accounts": 20,
+      "total_amount": 234340.17,
+      "gt_topology": "DORMANT"
+    },
+    {
+      "comm": 94,
+      "ring_id": "R-bench-1m-20261211T153635-94",
+      "pattern_label": "SMURF_FAN_IN",
+      "risk_score": 77.9,
+      "n_accounts": 38,
+      "total_amount": 674254.1899999998,
+      "gt_topology": "SMURF"
+    },
+    {
+      "comm": 57,
+      "ring_id": "R-bench-1m-20261211T153635-57",
+      "pattern_label": "UNCLASSIFIED",
+      "risk_score": 38.3,
+      "n_accounts": 28,
+      "total_amount": 154811.4,
+      "gt_topology": "DISPERSE"
+    },
+    {
+      "comm": 100,
+      "ring_id": "R-bench-1m-20261211T153635-100",
+      "pattern_label": "CYCLE",
+      "risk_score": 70.4,
+      "n_accounts": 6,
+      "total_amount": 888979.4500000001,
+      "gt_topology": "CYCLE"
+    },
+    {
+      "comm": 70,
+      "ring_id": "R-bench-1m-20261211T153635-70",
+      "pattern_label": "MULE_CHAIN",
+      "risk_score": 46.4,
+      "n_accounts": 8,
+      "total_amount": 959257.0599999999,
+      "gt_topology": "CHAIN"
+    },
+    {
+      "comm": 97,
+      "ring_id": "R-bench-1m-20261211T153635-97",
+      "pattern_label": "SMURF_FAN_IN",
+      "risk_score": 57.6,
+      "n_accounts": 12,
+      "total_amount": 145706.36,
+      "gt_topology": "DORMANT"
+    },
+    {
+      "comm": 32,
+      "ring_id": "R-bench-1m-20261211T153635-32",
+      "pattern_label": "DISPERSAL_FAN_OUT",
+      "risk_score": 65.2,
+      "n_accounts": 89,
+      "total_amount": 938462.06,
+      "gt_topology": "NONE"
+    },
+    {
+      "comm": 47,
+      "ring_id": "R-bench-1m-20261211T153635-47",
+      "pattern_label": "MULE_CHAIN",
+      "risk_score": 60.9,
+      "n_accounts": 14,
+      "total_amount": 1613912.3900000001,
+      "gt_topology": "NONE"
+    }
+  ]
+}

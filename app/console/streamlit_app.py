@@ -229,6 +229,7 @@ with tab_detail:
                     with st.spinner("Running triage → investigator → case-file agents…"):
                         try:
                             import asyncio
+
                             from app.agents.run_fraud_desk import generate_case_file
                             res = asyncio.run(generate_case_file(ring_id))
                             casefile_md, txn_ids = res["casefile_md"], res["txn_ids"]
@@ -315,11 +316,14 @@ with tab_bench:
                 for n in sizes:
                     sub = b[(b.n_edges == n) & (b.engine == eng)]
                     if sub.empty:
-                        vals.append(0); hatch.append(False)
+                        vals.append(0)
+                        hatch.append(False)
                     elif sub.status.astype(str).str.startswith("DNF").any():
-                        vals.append(1800); hatch.append(True)
+                        vals.append(1800)
+                        hatch.append(True)
                     else:
-                        vals.append(sub.wall_seconds.sum()); hatch.append(False)
+                        vals.append(sub.wall_seconds.sum())
+                        hatch.append(False)
                 bars = ax.bar(x + (off - 0.5) * 0.4, vals, width=0.38, color=color,
                               label=eng.upper())
                 for i, (v, h) in enumerate(zip(vals, hatch)):
@@ -328,8 +332,10 @@ with tab_bench:
                         ax.text(x[i] + (off - 0.5) * 0.4, v,
                                 "DNF" if h else f"{v:.0f}s", ha="center",
                                 va="bottom", fontsize=8)
-            ax.set_yscale("log"); ax.set_xticks(x, [f"{int(n/1e6)}M" for n in sizes])
-            ax.set_ylabel("end-to-end wall seconds (log)"); ax.set_xlabel("transaction edges")
+            ax.set_yscale("log")
+            ax.set_xticks(x, [f"{int(n/1e6)}M" for n in sizes])
+            ax.set_ylabel("end-to-end wall seconds (log)")
+            ax.set_xlabel("transaction edges")
             ax.set_title("FraudGraph pipeline — GPU (cuDF+cuGraph) vs CPU (pandas+NetworkX)")
             ax.legend()
             cc1, cc2 = st.columns([2, 1])

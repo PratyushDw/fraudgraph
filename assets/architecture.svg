@@ -1,135 +1,136 @@
-<svg viewBox="0 0 880 1290" xmlns="http://www.w3.org/2000/svg" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif">
+<svg viewBox="0 0 880 1150" xmlns="http://www.w3.org/2000/svg" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif">
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M 0 0 L 10 5 L 0 10 z" fill="#5F6368"/>
     </marker>
   </defs>
 
-  <rect x="0" y="0" width="880" height="1290" fill="#FFFFFF"/>
+  <rect x="0" y="0" width="880" height="1150" fill="#FFFFFF"/>
 
   <!-- Title -->
-  <text x="440" y="42" text-anchor="middle" font-size="23" font-weight="700" fill="#202124">FraudGraph — System Architecture</text>
-  <text x="440" y="64" text-anchor="middle" font-size="12.5" fill="#5F6368">GPU-accelerated fraud-ring detection + agentic investigation · Gen AI Academy APAC Cohort 2 · Problem Statement 2</text>
+  <text x="440" y="40" text-anchor="middle" font-size="23" font-weight="700" fill="#202124">FraudGraph — Architecture</text>
+  <text x="440" y="62" text-anchor="middle" font-size="12.5" fill="#5F6368">GPU fraud-ring detection on a seeded synthetic graph · agentic investigation grounded in BigQuery · human decision</text>
 
   <!-- Legend -->
-  <rect x="215" y="80" width="12" height="12" rx="2" fill="#E8F0FE" stroke="#4285F4" stroke-width="1.5"/>
-  <text x="232" y="90" font-size="11" fill="#3C4043">Google Cloud layer</text>
-  <rect x="345" y="80" width="12" height="12" rx="2" fill="#F1F8E4" stroke="#76B900" stroke-width="1.5"/>
-  <text x="362" y="90" font-size="11" fill="#3C4043">NVIDIA layer</text>
-  <rect x="455" y="80" width="12" height="12" rx="2" fill="#F3E8FD" stroke="#A142F4" stroke-width="1.5"/>
-  <text x="472" y="90" font-size="11" fill="#3C4043">ADK agents</text>
-  <rect x="560" y="80" width="12" height="12" rx="2" fill="#FEF7E0" stroke="#F9AB00" stroke-width="1.5"/>
-  <text x="577" y="90" font-size="11" fill="#3C4043">Human-in-the-loop</text>
+  <rect x="190" y="78" width="12" height="12" rx="2" fill="#F8F9FA" stroke="#9AA0A6" stroke-width="1.5"/>
+  <text x="207" y="88" font-size="11" fill="#3C4043">Data</text>
+  <rect x="255" y="78" width="12" height="12" rx="2" fill="#F1F8E4" stroke="#76B900" stroke-width="1.5"/>
+  <text x="272" y="88" font-size="11" fill="#3C4043">NVIDIA (Colab T4)</text>
+  <rect x="385" y="78" width="12" height="12" rx="2" fill="#E8F0FE" stroke="#4285F4" stroke-width="1.5"/>
+  <text x="402" y="88" font-size="11" fill="#3C4043">Google Cloud</text>
+  <rect x="495" y="78" width="12" height="12" rx="2" fill="#F3E8FD" stroke="#A142F4" stroke-width="1.5"/>
+  <text x="512" y="88" font-size="11" fill="#3C4043">ADK agents</text>
+  <rect x="595" y="78" width="12" height="12" rx="2" fill="#FEF7E0" stroke="#F9AB00" stroke-width="1.5"/>
+  <text x="612" y="88" font-size="11" fill="#3C4043">Human-in-the-loop</text>
 
-  <!-- L0: Synthetic Data Foundry -->
-  <rect x="40" y="108" width="800" height="92" rx="10" fill="#F8F9FA" stroke="#9AA0A6" stroke-width="1.5"/>
-  <text x="60" y="132" font-size="14" font-weight="700" fill="#202124">0 · Synthetic Data Foundry (Python generator, PaySim-seeded)</text>
-  <text x="60" y="153" font-size="11.5" fill="#3C4043">Realistic background traffic (power-law degrees, diurnal timestamps) + injected fraud topologies with ground-truth labels:</text>
-  <text x="60" y="171" font-size="11.5" fill="#3C4043">smurfing fan-in · dispersal fan-out · cyclic laundering rings (4–7 hops) · mule chains · dormant-burst accounts</text>
-  <text x="60" y="189" font-size="11" font-style="italic" fill="#5F6368">Scale knob: 1M → 10M → 50M transaction edges</text>
+  <!-- 0: Generator -->
+  <rect x="40" y="106" width="800" height="84" rx="10" fill="#F8F9FA" stroke="#9AA0A6" stroke-width="1.5"/>
+  <text x="60" y="130" font-size="14" font-weight="700" fill="#202124">0 · Synthetic transaction generator — generator/generate.py (seed 42)</text>
+  <text x="60" y="150" font-size="11.5" fill="#3C4043">Power-law account activity, log-normal amounts, daily/weekly rhythm, UPI-like channel mix, plus five injected fraud topologies</text>
+  <text x="60" y="168" font-size="11.5" fill="#3C4043">with ground-truth labels: smurfing fan-in · dispersal fan-out · cyclic rings · mule chains · dormant-burst accounts</text>
+  <text x="60" y="184" font-size="11" font-style="italic" fill="#5F6368">Scales: 1M / 10M / 20M transaction edges · Parquet: accounts, transactions, ground-truth ring assignments</text>
 
-  <line x1="440" y1="200" x2="440" y2="238" stroke="#5F6368" stroke-width="1.8" marker-end="url(#arrow)"/>
-  <text x="452" y="223" font-size="10.5" font-style="italic" fill="#5F6368">Parquet: accounts, transactions (+ labels)</text>
+  <line x1="440" y1="190" x2="440" y2="222" stroke="#5F6368" stroke-width="1.8" marker-end="url(#arrow)"/>
 
-  <!-- L1: Cloud Storage -->
-  <rect x="40" y="240" width="800" height="76" rx="10" fill="#E8F0FE" stroke="#4285F4" stroke-width="1.5"/>
-  <text x="60" y="264" font-size="14" font-weight="700" fill="#174EA6">1 · Cloud Storage — data lake</text>
-  <text x="60" y="284" font-size="11.5" fill="#3C4043">Buckets: /raw (generator output) · /curated · /results — raw tables also loaded into BigQuery for the agent layer</text>
-  <text x="60" y="302" font-size="11" font-style="italic" fill="#5F6368">Zone layout keeps GPU reads fast (columnar Parquet) and BigQuery loads one-command simple</text>
+  <!-- 1: GPU notebook -->
+  <rect x="40" y="224" width="800" height="262" rx="10" fill="#F1F8E4" stroke="#76B900" stroke-width="1.5"/>
+  <text x="60" y="248" font-size="14" font-weight="700" fill="#3B6E00">1 · GPU pipeline + benchmark — notebooks/01_gpu_pipeline_benchmark.ipynb (Colab T4, no GCP needed)</text>
 
-  <line x1="440" y1="316" x2="440" y2="354" stroke="#5F6368" stroke-width="1.8" marker-end="url(#arrow)"/>
-  <text x="452" y="339" font-size="10.5" font-style="italic" fill="#5F6368">GPU pipeline reads raw Parquet directly</text>
+  <rect x="60" y="262" width="240" height="96" rx="8" fill="#FFFFFF" stroke="#76B900" stroke-width="1.2"/>
+  <text x="74" y="284" font-size="12.5" font-weight="700" fill="#202124">cuDF — load + ETL/features</text>
+  <text x="74" y="303" font-size="11" fill="#3C4043">Dedupe, groupbys, joins,</text>
+  <text x="74" y="319" font-size="11" fill="#3C4043">per-account in/out stats,</text>
+  <text x="74" y="335" font-size="11" fill="#3C4043">max daily velocity;</text>
+  <text x="74" y="351" font-size="11" fill="#3C4043">aggregated edge list</text>
 
-  <!-- L2: NVIDIA Acceleration Layer -->
-  <rect x="40" y="356" width="800" height="252" rx="10" fill="#F1F8E4" stroke="#76B900" stroke-width="2"/>
-  <text x="60" y="381" font-size="14" font-weight="700" fill="#3E6606">2 · NVIDIA Acceleration Layer — T4 (Colab/Kaggle) → L4 (Vertex AI Workbench)</text>
+  <rect x="320" y="262" width="240" height="96" rx="8" fill="#FFFFFF" stroke="#76B900" stroke-width="1.2"/>
+  <text x="334" y="284" font-size="12.5" font-weight="700" fill="#202124">cuGraph — benchmark stages</text>
+  <text x="334" y="303" font-size="11" fill="#3C4043">Graph build · WCC · Louvain ·</text>
+  <text x="334" y="319" font-size="11" fill="#3C4043">PageRank, timed against</text>
+  <text x="334" y="335" font-size="11" fill="#3C4043">pandas + NetworkX on the</text>
+  <text x="334" y="351" font-size="11" fill="#3C4043">same VM (cold + warm)</text>
 
-  <rect x="60" y="396" width="374" height="76" rx="8" fill="#FFFFFF" stroke="#76B900" stroke-width="1.2"/>
-  <text x="76" y="418" font-size="12.5" font-weight="700" fill="#202124">cuDF / cudf.pandas — ETL + features</text>
-  <text x="76" y="436" font-size="11" fill="#3C4043">Cleaning, joins, groupbys · velocity windows ·</text>
-  <text x="76" y="452" font-size="11" fill="#3C4043">in/out-degree + amount stats per account</text>
+  <rect x="580" y="262" width="240" height="96" rx="8" fill="#FFFFFF" stroke="#76B900" stroke-width="1.2"/>
+  <text x="594" y="284" font-size="12.5" font-weight="700" fill="#202124">cuGraph — ring detection</text>
+  <text x="594" y="303" font-size="11" fill="#3C4043">Drop top hubs (fixed rule),</text>
+  <text x="594" y="319" font-size="11" fill="#3C4043">deterministic graph build,</text>
+  <text x="594" y="335" font-size="11" fill="#3C4043">seeded Leiden, rerun check</text>
+  <text x="594" y="351" font-size="11" fill="#3C4043">(Run A vs rebuilt Run B)</text>
 
-  <rect x="446" y="396" width="374" height="76" rx="8" fill="#FFFFFF" stroke="#76B900" stroke-width="1.2"/>
-  <text x="462" y="418" font-size="12.5" font-weight="700" fill="#202124">cuGraph — graph analytics</text>
-  <text x="462" y="436" font-size="11" fill="#3C4043">Weakly connected components · Louvain</text>
-  <text x="462" y="452" font-size="11" fill="#3C4043">communities · PageRank hub centrality</text>
+  <rect x="60" y="372" width="760" height="54" rx="8" fill="#FFFFFF" stroke="#76B900" stroke-width="1.2"/>
+  <text x="74" y="394" font-size="12.5" font-weight="700" fill="#202124">Ring extraction + risk scoring</text>
+  <text x="74" y="413" font-size="11" fill="#3C4043">Density · cyclicity · fan-in ratio · burstiness · device sharing → pattern label + risk score; precision/recall against ground truth</text>
 
-  <rect x="60" y="484" width="374" height="76" rx="8" fill="#FFFFFF" stroke="#76B900" stroke-width="1.2"/>
-  <text x="76" y="506" font-size="12.5" font-weight="700" fill="#202124">Ring extraction + risk scoring</text>
-  <text x="76" y="524" font-size="11" fill="#3C4043">Density, cyclicity, fan-in ratio, burstiness →</text>
-  <text x="76" y="540" font-size="11" fill="#3C4043">pattern label + score (optional cuML XGBoost)</text>
+  <text x="60" y="450" font-size="11.5" fill="#3C4043">Writes local files: benchmarks/t4_colab_results.csv · data/demo_sample/ (Demo Sample, subset of 1M graph) · assets/benchmark_chart.png</text>
+  <text x="60" y="470" font-size="11" font-style="italic" fill="#5F6368">Optional (WRITE_TO_BQ = True): load ring_assignments · ring_features · benchmarks into BigQuery</text>
 
-  <rect x="446" y="484" width="374" height="76" rx="8" fill="#FFFFFF" stroke="#76B900" stroke-width="1.2"/>
-  <text x="462" y="506" font-size="12.5" font-weight="700" fill="#202124">Benchmark harness — CPU vs GPU</text>
-  <text x="462" y="524" font-size="11" fill="#3C4043">Same VM: pandas + NetworkX vs cuDF + cuGraph</text>
-  <text x="462" y="540" font-size="11" fill="#3C4043">1M / 10M / 50M edges · cold + warm · specs logged</text>
+  <line x1="440" y1="486" x2="440" y2="518" stroke="#5F6368" stroke-width="1.8" marker-end="url(#arrow)"/>
 
-  <text x="60" y="588" font-size="11" font-style="italic" fill="#5F6368">Why GPU: ring structure only emerges from whole-graph algorithms — minutes-vs-hours difference is what makes same-day freezes possible</text>
+  <!-- 2: BigQuery -->
+  <rect x="40" y="520" width="800" height="84" rx="10" fill="#E8F0FE" stroke="#4285F4" stroke-width="1.5"/>
+  <text x="60" y="544" font-size="14" font-weight="700" fill="#174EA6">2 · BigQuery warehouse — infra/schemas.sql, loaded by infra/setup.sh + infra/load_bq.sh</text>
+  <text x="60" y="564" font-size="11.5" fill="#3C4043">accounts · transactions · ring_assignments · ring_features · benchmarks · case_files · analyst_decisions</text>
+  <text x="60" y="582" font-size="11" font-style="italic" fill="#5F6368">Every number an agent cites comes from these tables. Ground-truth label columns are not exposed through the agents' queries.</text>
+  <text x="60" y="598" font-size="11" font-style="italic" fill="#5F6368">The July 2026 hackathon dataset (and its Cloud Storage bucket) was torn down after the event.</text>
 
-  <line x1="440" y1="608" x2="440" y2="646" stroke="#5F6368" stroke-width="1.8" marker-end="url(#arrow)"/>
-  <text x="452" y="631" font-size="10.5" font-style="italic" fill="#5F6368">writes: ring_assignments · ring_features · risk_scores · benchmarks</text>
+  <line x1="440" y1="604" x2="440" y2="636" stroke="#5F6368" stroke-width="1.8" marker-end="url(#arrow)"/>
+  <text x="452" y="626" font-size="10.5" font-style="italic" fill="#5F6368">MCP Toolbox for Databases: 4 parameterized queries (app/agents/tools.yaml)</text>
 
-  <!-- L3: BigQuery -->
-  <rect x="40" y="648" width="800" height="92" rx="10" fill="#E8F0FE" stroke="#4285F4" stroke-width="1.5"/>
-  <text x="60" y="672" font-size="14" font-weight="700" fill="#174EA6">3 · BigQuery — single source of truth</text>
-  <text x="60" y="692" font-size="11.5" fill="#3C4043">Tables: transactions · accounts · ring_assignments · ring_features · risk_scores · benchmarks · case_files · analyst_decisions</text>
-  <text x="60" y="710" font-size="11.5" fill="#3C4043">Every number the agents cite lives here — grounding by construction, and Looker Studio (optional) reads the same tables</text>
-  <text x="60" y="728" font-size="11" font-style="italic" fill="#5F6368">Detection artifacts and human decisions share one warehouse → full audit trail</text>
+  <!-- 3: ADK workflow -->
+  <rect x="40" y="638" width="800" height="196" rx="10" fill="#F3E8FD" stroke="#A142F4" stroke-width="1.5"/>
+  <text x="60" y="662" font-size="14" font-weight="700" fill="#681DA8">3 · ADK 2.3 workflow fraud_desk — Gemini on Vertex AI (model set by FRAUDGRAPH_MODEL)</text>
 
-  <line x1="440" y1="740" x2="440" y2="778" stroke="#5F6368" stroke-width="1.8" marker-end="url(#arrow)"/>
-  <text x="452" y="763" font-size="10.5" font-style="italic" fill="#5F6368">ADK BigQuery toolset — grounded, read-mostly SQL</text>
+  <rect x="60" y="678" width="170" height="80" rx="8" fill="#FFFFFF" stroke="#A142F4" stroke-width="1.2"/>
+  <text x="74" y="700" font-size="12.5" font-weight="700" fill="#202124">Triage</text>
+  <text x="74" y="718" font-size="11" fill="#3C4043">list_top_rings: picks</text>
+  <text x="74" y="734" font-size="11" fill="#3C4043">the ring to investigate</text>
 
-  <!-- L4: ADK Agent Mesh -->
-  <rect x="40" y="780" width="800" height="176" rx="10" fill="#F3E8FD" stroke="#A142F4" stroke-width="2"/>
-  <text x="60" y="805" font-size="14" font-weight="700" fill="#5E1B99">4 · ADK Agent Mesh — Gemini 2.5 Flash on Vertex AI (sequential workflow)</text>
+  <rect x="250" y="678" width="170" height="80" rx="8" fill="#FFFFFF" stroke="#A142F4" stroke-width="1.2"/>
+  <text x="264" y="700" font-size="12.5" font-weight="700" fill="#202124">Investigator</text>
+  <text x="264" y="718" font-size="11" fill="#3C4043">ring summary, ring</text>
+  <text x="264" y="734" font-size="11" fill="#3C4043">transactions, account</text>
+  <text x="264" y="750" font-size="11" fill="#3C4043">profiles</text>
 
-  <rect x="60" y="820" width="230" height="86" rx="8" fill="#FFFFFF" stroke="#A142F4" stroke-width="1.2"/>
-  <text x="76" y="842" font-size="12.5" font-weight="700" fill="#202124">Triage Agent</text>
-  <text x="76" y="860" font-size="11" fill="#3C4043">Ranks flagged rings by risk</text>
-  <text x="76" y="876" font-size="11" fill="#3C4043">score × financial exposure;</text>
-  <text x="76" y="892" font-size="11" fill="#3C4043">picks the investigation queue</text>
+  <rect x="440" y="678" width="170" height="80" rx="8" fill="#FFFFFF" stroke="#A142F4" stroke-width="1.2"/>
+  <text x="454" y="700" font-size="12.5" font-weight="700" fill="#202124">Case file</text>
+  <text x="454" y="718" font-size="11" fill="#3C4043">SAR-style report; every</text>
+  <text x="454" y="734" font-size="11" fill="#3C4043">claim cites a txn_id or</text>
+  <text x="454" y="750" font-size="11" fill="#3C4043">account_id</text>
 
-  <line x1="290" y1="863" x2="322" y2="863" stroke="#5F6368" stroke-width="1.8" marker-end="url(#arrow)"/>
+  <rect x="630" y="678" width="190" height="80" rx="8" fill="#FEF7E0" stroke="#F9AB00" stroke-width="1.2"/>
+  <text x="644" y="700" font-size="12.5" font-weight="700" fill="#202124">Approval interrupt</text>
+  <text x="644" y="718" font-size="11" fill="#3C4043">workflow pauses; the</text>
+  <text x="644" y="734" font-size="11" fill="#3C4043">runner saves the analyst's</text>
+  <text x="644" y="750" font-size="11" fill="#3C4043">decision to BigQuery</text>
 
-  <rect x="325" y="820" width="230" height="86" rx="8" fill="#FFFFFF" stroke="#A142F4" stroke-width="1.2"/>
-  <text x="341" y="842" font-size="12.5" font-weight="700" fill="#202124">Investigator Agent</text>
-  <text x="341" y="860" font-size="11" fill="#3C4043">Pulls ring txns, member</text>
-  <text x="341" y="876" font-size="11" fill="#3C4043">profiles, timelines, flow paths</text>
-  <text x="341" y="892" font-size="11" fill="#3C4043">via BigQuery + graph tools</text>
+  <line x1="230" y1="718" x2="248" y2="718" stroke="#5F6368" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <line x1="420" y1="718" x2="438" y2="718" stroke="#5F6368" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <line x1="610" y1="718" x2="628" y2="718" stroke="#5F6368" stroke-width="1.5" marker-end="url(#arrow)"/>
 
-  <line x1="555" y1="863" x2="587" y2="863" stroke="#5F6368" stroke-width="1.8" marker-end="url(#arrow)"/>
+  <rect x="60" y="772" width="760" height="48" rx="8" fill="#FFFFFF" stroke="#A142F4" stroke-width="1.2" stroke-dasharray="4 3"/>
+  <text x="74" y="792" font-size="12" font-weight="700" fill="#202124">Citation check (app/agents/run_fraud_desk.py)</text>
+  <text x="74" y="810" font-size="11" fill="#3C4043">Every cited txn_id / account_id is looked up in BigQuery before the case file is saved; a file citing a missing ID is rejected.</text>
 
-  <rect x="590" y="820" width="230" height="86" rx="8" fill="#FFFFFF" stroke="#A142F4" stroke-width="1.2"/>
-  <text x="606" y="842" font-size="12.5" font-weight="700" fill="#202124">Case-File Agent</text>
-  <text x="606" y="860" font-size="11" fill="#3C4043">Drafts SAR-style report:</text>
-  <text x="606" y="876" font-size="11" fill="#3C4043">pattern, money-flow narrative,</text>
-  <text x="606" y="892" font-size="11" fill="#3C4043">evidence txn IDs, action</text>
+  <line x1="440" y1="834" x2="440" y2="866" stroke="#5F6368" stroke-width="1.8" marker-end="url(#arrow)"/>
+  <text x="452" y="856" font-size="10.5" font-style="italic" fill="#5F6368">ranked ring queue + case files</text>
 
-  <text x="60" y="936" font-size="11" font-style="italic" fill="#5F6368">Grounding rule: every claim must cite txn_id / account_id returned by tools — no invented numbers · all tool calls logged</text>
+  <!-- 4: Console -->
+  <rect x="40" y="868" width="800" height="84" rx="10" fill="#E8F0FE" stroke="#4285F4" stroke-width="1.5"/>
+  <text x="60" y="892" font-size="14" font-weight="700" fill="#174EA6">4 · Analyst console — app/console/streamlit_app.py (Streamlit)</text>
+  <text x="60" y="912" font-size="11.5" fill="#3C4043">Tabs: Overview (speed-up + detection quality) · Ring queue (exposure × risk) · Ring detail (money-flow subgraph,</text>
+  <text x="60" y="930" font-size="11.5" fill="#3C4043">case file, Approve / Escalate / Reject) · Benchmark (CPU vs GPU)</text>
+  <text x="60" y="946" font-size="11" font-style="italic" fill="#5F6368">Ran on Cloud Run for the July 2026 hackathon; since taken down. Runs locally against your own BigQuery project.</text>
 
-  <line x1="440" y1="956" x2="440" y2="994" stroke="#5F6368" stroke-width="1.8" marker-end="url(#arrow)"/>
-  <text x="452" y="979" font-size="10.5" font-style="italic" fill="#5F6368">case files + ranked ring queue</text>
+  <line x1="440" y1="952" x2="440" y2="984" stroke="#5F6368" stroke-width="1.8" marker-end="url(#arrow)"/>
+  <text x="452" y="974" font-size="10.5" font-style="italic" fill="#5F6368">human-in-the-loop</text>
 
-  <!-- L5: Analyst Console -->
-  <rect x="40" y="996" width="800" height="118" rx="10" fill="#E8F0FE" stroke="#4285F4" stroke-width="1.5"/>
-  <text x="60" y="1020" font-size="14" font-weight="700" fill="#174EA6">5 · Analyst Console — Streamlit on Cloud Run</text>
-  <text x="60" y="1040" font-size="11.5" fill="#3C4043">Tabs: ① Rings dashboard (ranked queue, exposure KPIs) · ② Ring detail with interactive subgraph visualization ·</text>
-  <text x="60" y="1058" font-size="11.5" fill="#3C4043">③ Case-file review with Approve / Reject / Escalate · ④ Acceleration benchmark (CPU-vs-GPU chart + methodology)</text>
-  <text x="60" y="1076" font-size="11" font-style="italic" fill="#5F6368">Serverless, scale-to-zero between visits · Looker Studio dashboard optional over the same BigQuery tables</text>
+  <!-- 5: Analyst -->
+  <rect x="40" y="986" width="800" height="70" rx="10" fill="#FEF7E0" stroke="#F9AB00" stroke-width="1.5"/>
+  <text x="60" y="1010" font-size="14" font-weight="700" fill="#B06000">5 · Fraud analyst</text>
+  <text x="60" y="1030" font-size="11.5" fill="#3C4043">Reviews the evidence and approves, escalates or rejects. The agent recommends; the human decides.</text>
+  <text x="60" y="1047" font-size="11" font-style="italic" fill="#5F6368">Decisions are written to the analyst_decisions table (audit trail).</text>
 
-  <line x1="440" y1="1114" x2="440" y2="1152" stroke="#5F6368" stroke-width="1.8" marker-end="url(#arrow)"/>
-  <text x="452" y="1137" font-size="10.5" font-style="italic" fill="#5F6368">human-in-the-loop</text>
-
-  <!-- L6: Analyst -->
-  <rect x="40" y="1154" width="800" height="66" rx="10" fill="#FEF7E0" stroke="#F9AB00" stroke-width="2"/>
-  <text x="60" y="1180" font-size="14" font-weight="700" fill="#994C00">6 · Fraud Analyst / FIU Officer</text>
-  <text x="60" y="1200" font-size="11.5" fill="#3C4043">Reviews evidence, approves or rejects each case — the agent recommends, the human decides</text>
-
-  <!-- Feedback arrow: Analyst -> BigQuery (right gutter) -->
-  <path d="M 840 1187 L 862 1187 L 862 694 L 848 694" fill="none" stroke="#F9AB00" stroke-width="1.8" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
-  <text x="871" y="945" font-size="10.5" font-style="italic" fill="#994C00" transform="rotate(90 871 945)" text-anchor="middle">decisions → analyst_decisions table (audit trail)</text>
-
-  <!-- Footer requirement mapping -->
-  <text x="440" y="1250" text-anchor="middle" font-size="11.5" font-weight="700" fill="#3C4043">Stack coverage — Google Cloud: BigQuery · Cloud Storage · Cloud Run (+ Looker Studio)  |  NVIDIA: cuDF/cudf.pandas · cuGraph (+ cuML) on NVIDIA T4/L4 GPUs</text>
-  <text x="440" y="1272" text-anchor="middle" font-size="10.5" font-style="italic" fill="#5F6368">Data → GPU detection → warehouse → agentic investigation → human decision: raw signals become an auditable, accelerated decision workflow</text>
+  <!-- Footer -->
+  <text x="440" y="1092" text-anchor="middle" font-size="11" fill="#5F6368">NVIDIA: cuDF · cuGraph on a Colab T4  |  Google Cloud: BigQuery · Vertex AI (Gemini) · Cloud Run (hackathon only)  |  google-adk 2.3 · MCP Toolbox</text>
+  <text x="440" y="1112" text-anchor="middle" font-size="11" fill="#5F6368">All data is synthetic. Detection settings were fixed before the seeded benchmark run and not tuned on ground truth.</text>
 </svg>
