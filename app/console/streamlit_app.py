@@ -4,9 +4,10 @@ Four tabs: overview KPIs, ring queue, ring detail (subgraph + case file +
 approve/reject/escalate) and the benchmark. Every panel reads the BigQuery
 warehouse that the GPU pipeline and the agent workflow populate; analyst
 decisions are written back to `analyst_decisions` and `case_files`. The live
-"generate case file" button runs the agents (Gemini + MCP Toolbox) when that
-stack is available and falls back to the persisted case file when it isn't, so
-the console works even if the agent runtime is down.
+"generate case file" button runs the agent workflow (Gemini, warehouse tools and the
+graph-tools MCP server) up to the verifier and the analyst pause; the decision buttons
+resume that paused workflow, which records the case file and the decision. When the
+agent runtime is unavailable the console shows the persisted case file instead.
 """
 
 import os
@@ -224,7 +225,7 @@ with tab_detail:
                 gen = st.button("🤖 Generate fresh case file (live agent)",
                                 help="Runs the ADK workflow: triage → investigate → "
                                      "case-file, grounded in BigQuery.")
-                casefile_md, txn_ids = None, []
+                casefile_md, pending = None, None
                 if gen:
                     with st.spinner("Running triage → investigator → case-file agents…"):
                         try:
@@ -232,19 +233,21 @@ with tab_detail:
 
                             from app.agents.run_fraud_desk import generate_case_file
                             res = asyncio.run(generate_case_file(ring_id))
-                            casefile_md, txn_ids = res["casefile_md"], res["txn_ids"]
-                            if res["missing_txns"] or res["missing_accounts"]:
-                                st.error("Grounding violation — cited IDs not in BigQuery.")
-                                casefile_md = None
+                            if not res["verified"]:
+                                failed = [c["name"] for c in
+                                          res["verification"].get("checks", [])
+                                          if not c["passed"]]
+                                st.error(f"Verifier rejected the case file: {failed}")
                             else:
-                                st.session_state[f"cf_{ring_id}"] = (casefile_md, txn_ids)
-                                st.success(f"Generated · {len(txn_ids)} cited txns "
-                                           "verified in BigQuery.")
+                                st.session_state[f"cf_{ring_id}"] = res
+                                st.success(f"Verified · {len(res['txn_ids'])} cited txns "
+                                           "checked against the warehouse.")
                         except Exception as e:  # noqa: BLE001
                             st.warning(f"Live agent unavailable here ({e}). "
                                        "Showing the persisted case file.")
-                if not casefile_md and f"cf_{ring_id}" in st.session_state:
-                    casefile_md, txn_ids = st.session_state[f"cf_{ring_id}"]
+                pending = st.session_state.get(f"cf_{ring_id}")
+                if pending:
+                    casefile_md = pending["verification"]["narrative_md"]
                 if not casefile_md and not persisted.empty:
                     casefile_md = persisted.iloc[0]["narrative_md"]
                     st.caption(f"Persisted case file · {persisted.iloc[0]['model']} · "
@@ -253,6 +256,7 @@ with tab_detail:
                 if casefile_md:
                     with st.container(height=380, border=True):
                         st.markdown(casefile_md)
+                if pending and pending.get("awaiting_decision"):
                     st.markdown("**Analyst decision**")
                     note = st.text_input("Note", key=f"note_{ring_id}",
                                          placeholder="rationale recorded with the decision")
@@ -266,15 +270,18 @@ with tab_detail:
                         decision = "reject"
                     if decision:
                         try:
-                            from app.agents.run_fraud_desk import persist
-                            persist(casefile_md, ring_id, decision,
-                                    note or f"decided via console ({decision})", txn_ids)
+                            import asyncio
+
+                            from app.agents.run_fraud_desk import submit_decision
+                            out = asyncio.run(submit_decision(
+                                pending["session_id"], pending["interrupt_id"], decision,
+                                note or f"decided via console ({decision})"))
+                            st.session_state.pop(f"cf_{ring_id}", None)
                             q.clear()
-                            st.success(f"Decision '{decision}' recorded to "
-                                       "analyst_decisions + case_files.")
+                            st.success(f"Decision '{decision}' recorded: {out['outcome']}")
                         except Exception as e:  # noqa: BLE001
                             st.error(f"Could not record decision: {e}")
-                else:
+                elif not casefile_md:
                     st.info("No case file yet — click *Generate* above.")
         except Exception as e:  # noqa: BLE001
             st.warning(f"Ring detail unavailable: {e}")

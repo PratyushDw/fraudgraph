@@ -1,0 +1,261 @@
+{
+  "ring_id": "R-bench-1m-20261211T153635-87",
+  "session_id": "3475f741-dd3c-4d29-98da-414be80d1cac",
+  "model": "gemini-3.8-flash",
+  "thinking_level": "low",
+  "verified": true,
+  "tool_calls": [
+    {
+      "agent": "triage",
+      "tool": "get_ring_summary",
+      "args": {
+        "ring_id": "R-bench-1m-20261211T153635-87"
+      },
+      "source": "function",
+      "ok": true,
+      "result_chars": 246
+    },
+    {
+      "agent": "investigator",
+      "tool": "get_ring_summary",
+      "args": {
+        "ring_id": "R-bench-1m-20261211T153635-87"
+      },
+      "source": "function",
+      "ok": true,
+      "result_chars": 246
+    },
+    {
+      "agent": "investigator",
+      "tool": "get_ring_transactions",
+      "args": {
+        "ring_id": "R-bench-1m-20261211T153635-87",
+        "max_txns": 200
+      },
+      "source": "function",
+      "ok": true,
+      "result_chars": 3730
+    },
+    {
+      "agent": "investigator",
+      "tool": "find_ring_cycles",
+      "args": {
+        "ring_id": "R-bench-1m-20261211T153635-87"
+      },
+      "source": "mcp",
+      "ok": true,
+      "result_chars": 2052
+    },
+    {
+      "agent": "investigator",
+      "tool": "trace_fund_hops",
+      "args": {
+        "account_id": "A51437",
+        "max_hops": 3,
+        "direction": "in"
+      },
+      "source": "mcp",
+      "ok": true,
+      "result_chars": 1875
+    },
+    {
+      "agent": "investigator",
+      "tool": "trace_fund_hops",
+      "args": {
+        "account_id": "A51444",
+        "max_hops": 3,
+        "direction": "out"
+      },
+      "source": "mcp",
+      "ok": true,
+      "result_chars": 3090
+    },
+    {
+      "agent": "investigator",
+      "tool": "find_shared_device_neighbors",
+      "args": {
+        "account_id": "A51437",
+        "limit": 25
+      },
+      "source": "mcp",
+      "ok": true,
+      "result_chars": 1957
+    },
+    {
+      "agent": "investigator",
+      "tool": "find_shared_device_neighbors",
+      "args": {
+        "limit": 25,
+        "account_id": "A51444"
+      },
+      "source": "mcp",
+      "ok": true,
+      "result_chars": 4469
+    },
+    {
+      "agent": "investigator",
+      "tool": "get_account_profile",
+      "args": {
+        "account_id": "A51437"
+      },
+      "source": "function",
+      "ok": true,
+      "result_chars": 189
+    },
+    {
+      "agent": "investigator",
+      "tool": "get_account_profile",
+      "args": {
+        "account_id": "A51438"
+      },
+      "source": "function",
+      "ok": true,
+      "result_chars": 188
+    },
+    {
+      "agent": "investigator",
+      "tool": "get_account_profile",
+      "args": {
+        "account_id": "A51441"
+      },
+      "source": "function",
+      "ok": true,
+      "result_chars": 189
+    },
+    {
+      "agent": "investigator",
+      "tool": "get_account_profile",
+      "args": {
+        "account_id": "A51444"
+      },
+      "source": "function",
+      "ok": true,
+      "result_chars": 189
+    },
+    {
+      "agent": "investigator",
+      "tool": "get_account_profile",
+      "args": {
+        "account_id": "A51439"
+      },
+      "source": "function",
+      "ok": true,
+      "result_chars": 189
+    },
+    {
+      "agent": "casefile",
+      "tool": "get_ring_summary",
+      "args": {
+        "ring_id": "R-bench-1m-20261211T153635-87"
+      },
+      "source": "function",
+      "ok": true,
+      "result_chars": 246
+    },
+    {
+      "agent": "casefile",
+      "tool": "get_ring_transactions",
+      "args": {
+        "max_txns": 200,
+        "ring_id": "R-bench-1m-20261211T153635-87"
+      },
+      "source": "function",
+      "ok": true,
+      "result_chars": 3730
+    }
+  ],
+  "usage": {
+    "triage": {
+      "llm_calls": 2,
+      "prompt_tokens": 1428,
+      "output_tokens": 168,
+      "thinking_tokens": 382
+    },
+    "investigator": {
+      "llm_calls": 5,
+      "prompt_tokens": 41324,
+      "output_tokens": 3465,
+      "thinking_tokens": 0
+    },
+    "casefile": {
+      "llm_calls": 2,
+      "prompt_tokens": 10370,
+      "output_tokens": 2558,
+      "thinking_tokens": 0
+    }
+  },
+  "usage_totals": {
+    "llm_calls": 9,
+    "prompt_tokens": 53122,
+    "output_tokens": 6191,
+    "thinking_tokens": 382
+  },
+  "seconds": 61.7,
+  "casefile_md": "# Case File: R-bench-1m-20261211T153635-87\n\n## Pattern Classification\nThe ring exhibits a **MULE_CHAIN** typology. The network structure comprises an 8-account linear relay pipe with graph density of 0.125 and fan-in ratio of 0.1429, reflecting strictly sequential, unbranched 1-to-1 forwarding across nodes. High temporal clustering is demonstrated by a burstiness metric of 0.8986, with funds processed across two concentrated waves rather than regular organic activity. Operations alternate systematically between two shared hardware devices (`DR170` and `DR171`), confirming coordinated multi-account control.\n\n## Money-Flow Narrative\n- **Entry:** Capital enters the head account `A51437` via external inbound P2P transfers across two distinct waves: txn `T999383` (105,625.40 from `A46852` on 2026-05-12 21:21:53) and txn `T999392` (48,259.02 from `A22034` on 2026-05-14 13:35:40).\n- **Layering:** In Wave 1, funds are relayed downstream along the chain: `A51437` to `A51438` via txn `T999384` (104,289.42), `A51438` to `A51439` via txn `T999385` (102,411.10), `A51439` to `A51440` via txn `T999386` (101,524.41), `A51440` to `A51441` via txn `T999387` (100,633.05), `A51441` to `A51442` via txn `T999388` (98,836.88), `A51442` to `A51443` via txn `T999389` (97,453.45), and `A51443` to `A51444` via txn `T999390` (95,963.24). In Wave 2, funds follow the identical relay sequence: `A51437` to `A51438` via txn `T999393` (47,767.12), `A51438` to `A51439` via txn `T999394` (47,463.19), `A51439` to `A51440` via txn `T999395` (46,864.93), `A51440` to `A51441` via txn `T999396` (46,487.27), `A51441` to `A51442` via txn `T999397` (46,174.80), `A51442` to `A51443` via txn `T999398` (45,907.13), and `A51443` to `A51444` via txn `T999399` (45,894.04).\n- **Exit:** Funds reach terminus `A51444` and immediately exit via CASH_OUT: Wave 1 drains 94,043.97 to `A3907` via txn `T999391` (2026-05-13 09:13:40), and Wave 2 drains 44,976.16 to `A25873` via txn `T999400` (2026-05-14 23:48:24).\n\n## Evidence Table\n| txn_id | ts | src | dst | amount | channel |\n|---|---|---|---|---|---|\n| T999383 | 2026-05-12 21:21:53 | A46852 | A51437 | 105625.40 | P2P |\n| T999384 | 2026-05-12 23:09:23 | A51437 | A51438 | 104289.42 | P2P |\n| T999385 | 2026-05-13 00:27:46 | A51438 | A51439 | 102411.10 | P2P |\n| T999386 | 2026-05-13 01:44:48 | A51439 | A51440 | 101524.41 | P2P |\n| T999387 | 2026-05-13 03:10:22 | A51440 | A51441 | 100633.05 | P2P |\n| T999388 | 2026-05-13 04:44:19 | A51441 | A51442 | 98836.88 | P2P |\n| T999389 | 2026-05-13 06:41:47 | A51442 | A51443 | 97453.45 | P2P |\n| T999390 | 2026-05-13 08:00:53 | A51443 | A51444 | 95963.24 | P2P |\n| T999391 | 2026-05-13 09:13:40 | A51444 | A3907 | 94043.97 | CASH_OUT |\n| T999392 | 2026-05-14 13:35:40 | A22034 | A51437 | 48259.02 | P2P |\n| T999393 | 2026-05-14 14:50:54 | A51437 | A51438 | 47767.12 | P2P |\n| T999394 | 2026-05-14 15:45:08 | A51438 | A51439 | 47463.19 | P2P |\n| T999395 | 2026-05-14 17:06:24 | A51439 | A51440 | 46864.93 | P2P |\n| T999396 | 2026-05-14 18:33:32 | A51440 | A51441 | 46487.27 | P2P |\n| T999397 | 2026-05-14 20:02:43 | A51441 | A51442 | 46174.80 | P2P |\n| T999398 | 2026-05-14 21:01:05 | A51442 | A51443 | 45907.13 | P2P |\n| T999399 | 2026-05-14 22:33:36 | A51443 | A51444 | 45894.04 | P2P |\n| T999400 | 2026-05-14 23:48:24 | A51444 | A25873 | 44976.16 | CASH_OUT |\n\n## Financial Exposure\n- Ring Total Amount: 1027670.03\n- Evidence Table Sum: 1320574.58\n\n## Recommended Action\nFREEZE. Immediate account freezes should be placed across all 8 member accounts to prevent further rapid-fire mule laundering through this chain. The coordinated multi-hop layering and immediate external cash extraction present an acute and active financial risk.\n\n```json\n{\"ring_id\": \"R-bench-1m-20261211T153635-87\", \"pattern\": \"MULE_CHAIN\", \"recommended_action\": \"FREEZE\", \"evidence_txn_ids\": [\"T999383\", \"T999384\", \"T999385\", \"T999386\", \"T999387\", \"T999388\", \"T999389\", \"T999390\", \"T999391\", \"T999392\", \"T999393\", \"T999394\", \"T999395\", \"T999396\", \"T999397\", \"T999398\", \"T999399\", \"T999400\"], \"ring_total_amount\": 1027670.03, \"evidence_amount_sum\": 1320574.58}\n```",
+  "estimated_cost_usd": 0.06449,
+  "verifier_checks": [
+    {
+      "name": "structured_summary",
+      "passed": true,
+      "detail": "ok"
+    },
+    {
+      "name": "ring_id_matches_target",
+      "passed": true,
+      "detail": "summary ring_id=R-bench-1m-20261211T153635-87, target=R-bench-1m-20261211T153635-87"
+    },
+    {
+      "name": "citations_present",
+      "passed": true,
+      "detail": "18 txn_ids and 12 account_ids cited"
+    },
+    {
+      "name": "cited_ids_exist",
+      "passed": true,
+      "detail": "missing txn_ids=[], missing account_ids=[]"
+    },
+    {
+      "name": "ring_membership",
+      "passed": true,
+      "detail": "8 detected members; evidence txns not touching the ring=[]; other txns not touching the ring or found by the graph tools=[]; accounts that are not members, direct counterparties or found by the graph tools=[] (0 txns and 0 accounts accepted via the graph tools)"
+    },
+    {
+      "name": "evidence_table",
+      "passed": true,
+      "detail": "18 rows; matches summary evidence_txn_ids=True"
+    },
+    {
+      "name": "evidence_rows_match",
+      "passed": true,
+      "detail": "mismatches=[]"
+    },
+    {
+      "name": "ring_total_amount",
+      "passed": true,
+      "detail": "stated=1027670.03, warehouse=1027670.0299999999"
+    },
+    {
+      "name": "evidence_amount_sum",
+      "passed": true,
+      "detail": "stated=1320574.58, warehouse=1320574.58"
+    },
+    {
+      "name": "exposure_section",
+      "passed": true,
+      "detail": "Financial Exposure must state ring total 1027670.0299999999 and evidence sum 1320574.58"
+    }
+  ],
+  "detector_pattern": "MULE_CHAIN",
+  "mcp_tools_called": [
+    "find_ring_cycles",
+    "find_shared_device_neighbors",
+    "trace_fund_hops"
+  ],
+  "outcome": {
+    "ring_id": "R-bench-1m-20261211T153635-87",
+    "status": "approved",
+    "pattern": "MULE_CHAIN",
+    "recommended_action": "FREEZE",
+    "decided_at": "2026-12-11T18:09:53"
+  }
+}

@@ -1,183 +1,241 @@
-"""fraud_desk workflow runner + reusable helpers.
+"""fraud_desk runner: start an investigation, and resume it with the analyst's decision.
 
-Drives: triage -> investigator -> case-file -> approval pause -> analyst decision
--> persist to BigQuery. Before anything is persisted, every txn_id / account_id
-cited in the case file is checked against BigQuery; a case file citing an ID that
-does not exist is rejected outright.
+1. `generate_case_file()` runs triage -> investigator -> case-file -> verify. A verified
+   case file pauses at the approval step; the session lives in a SQLite session store
+   (FRAUDGRAPH_SESSION_DB, default data/sessions/fraud_desk.sqlite), so the pause
+   survives restarts. A case file that fails verification ends the run, unstored.
+2. `submit_decision()` resumes that session with the analyst's answer; the workflow's
+   `record_decision` step writes the case file and the decision to the warehouse.
 
-The Streamlit console imports generate_case_file / verify_citations / persist
-from here rather than duplicating the logic.
+Every run returns a trace of the tool calls (marking which went to the graph-tools MCP
+server), the verifier's checks, and token usage per agent.
 
-CLI usage (Toolbox server must be running:
-    toolbox --config app/agents/tools.yaml --enable-api):
-  python app/agents/run_fraud_desk.py                       # batch: top ring
-  python app/agents/run_fraud_desk.py --ring-id R-...-50    # interactive: one ring
-  python app/agents/run_fraud_desk.py --decision approve --note "..."
-  add --no-persist to skip the BigQuery writes (dry run)
+CLI:
+  python app/agents/run_fraud_desk.py --ring-id R-...            # investigate, then pause
+  python app/agents/run_fraud_desk.py --ring-id R-... --decision approve --note "..."
+  python app/agents/run_fraud_desk.py --resume SESSION_ID --interrupt-id ID --decision reject
+  add --trace-out run.json to save the trace
+
+Model access is read from the environment when a run starts (nothing at import time):
+GOOGLE_API_KEY / GEMINI_API_KEY for the Gemini API, or GOOGLE_GENAI_USE_VERTEXAI=TRUE
+with FRAUDGRAPH_PROJECT_ID for Vertex AI.
 """
+
+from __future__ import annotations
 
 import argparse
 import asyncio
-import datetime
+import json
 import os
-import re
+import pathlib
 import sys
+import time
+from typing import Any
 
-os.environ.setdefault("GOOGLE_GENAI_USE_VERTEXAI", "TRUE")
-if os.environ.get("FRAUDGRAPH_PROJECT_ID"):
-    os.environ.setdefault("GOOGLE_CLOUD_PROJECT", os.environ["FRAUDGRAPH_PROJECT_ID"])
-os.environ.setdefault("GOOGLE_CLOUD_LOCATION", "global")
+REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
+from app.agents.fraud_desk.agent import (  # noqa: E402
+    GRAPH_TOOL_NAMES,
+    MODEL,
+    THINKING_LEVEL,
+    build_fraud_desk,
+    graph_toolset,
+)
 
-from google.adk import Runner
-from google.adk.sessions import InMemorySessionService
-from google.genai import types
-
-from app.agents.fraud_desk.agent import MODEL, build_fraud_desk
-
-PROJECT_ID = (os.environ.get("FRAUDGRAPH_PROJECT_ID")
-              or os.environ.get("GOOGLE_CLOUD_PROJECT") or "")
-DATASET = "fraudgraph"
 APP = "fraud_desk"
-
-VALID_ACTIONS = ("FREEZE", "ENHANCED_MONITORING", "DISMISS")
-VALID_PATTERNS = ("CYCLE", "MULE_CHAIN", "SMURF_FAN_IN", "DISPERSAL_FAN_OUT",
-                  "DORMANT_BURST", "UNCLASSIFIED")
+USER = "analyst"
+DEFAULT_SESSION_DB = REPO_ROOT / "data" / "sessions" / "fraud_desk.sqlite"
 
 
-def verify_citations(casefile_md: str, project_id: str = PROJECT_ID):
-    """Grounding gate: every txn_id / account_id cited must exist in BigQuery.
-    Returns (txn_ids, missing_txns, missing_accounts)."""
-    from google.cloud import bigquery
-    client = bigquery.Client(project=project_id or None)
-    txn_ids = sorted(set(re.findall(r"\bT\d{3,}\b", casefile_md)))
-    acct_ids = sorted(set(re.findall(r"\bA\d{3,}\b", casefile_md)))
-    missing_t, missing_a = [], []
-    if txn_ids:
-        found = {r.txn_id for r in client.query(
-            f"SELECT txn_id FROM `{DATASET}.transactions` WHERE txn_id IN UNNEST(@ids)",
-            job_config=bigquery.QueryJobConfig(query_parameters=[
-                bigquery.ArrayQueryParameter("ids", "STRING", txn_ids)])).result()}
-        missing_t = [t for t in txn_ids if t not in found]
-    if acct_ids:
-        found = {r.account_id for r in client.query(
-            f"SELECT account_id FROM `{DATASET}.accounts` WHERE account_id IN UNNEST(@ids)",
-            job_config=bigquery.QueryJobConfig(query_parameters=[
-                bigquery.ArrayQueryParameter("ids", "STRING", acct_ids)])).result()}
-        missing_a = [a for a in acct_ids if a not in found]
-    return txn_ids, missing_t, missing_a
+def session_service(db_path: str | os.PathLike | None = None):
+    """Durable ADK session store (SQLite), so a paused case can be resumed later."""
+    from google.adk.sessions.sqlite_session_service import SqliteSessionService
+
+    path = pathlib.Path(db_path or os.environ.get("FRAUDGRAPH_SESSION_DB")
+                        or DEFAULT_SESSION_DB)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return SqliteSessionService(str(path))
 
 
-async def generate_case_file(ring_id=None):
-    """Run triage -> investigator -> case-file live (Gemini + MCP Toolbox), returning
-    a dict: ring_id, casefile_md, txn_ids, missing_txns, missing_accounts, tool_calls.
-    The workflow pauses at the HITL node; the caller records the analyst decision."""
-    wf = build_fraud_desk()
-    ss = InMemorySessionService()
-    runner = Runner(node=wf, app_name=APP, session_service=ss)
-    session = await ss.create_session(app_name=APP, user_id="analyst")
+def configure_model_access() -> str:
+    """Pick Gemini API or Vertex AI from the environment, at run time."""
+    if os.environ.get("GOOGLE_GENAI_USE_VERTEXAI", "").lower() in ("1", "true"):
+        if os.environ.get("FRAUDGRAPH_PROJECT_ID"):
+            os.environ.setdefault("GOOGLE_CLOUD_PROJECT", os.environ["FRAUDGRAPH_PROJECT_ID"])
+        os.environ.setdefault("GOOGLE_CLOUD_LOCATION", "global")
+        return "vertex"
+    return "gemini-api"
+
+
+def _model_name(model) -> str:
+    return model if isinstance(model, str) else getattr(model, "model", type(model).__name__)
+
+
+class Trace:
+    """Tool calls and token usage collected from the ADK event stream."""
+
+    def __init__(self):
+        self.tool_calls: list[dict[str, Any]] = []
+        self.usage: dict[str, dict[str, int]] = {}
+        self._open: dict[str, dict[str, Any]] = {}
+
+    def add(self, ev) -> None:
+        author = ev.author or "?"
+        if ev.usage_metadata:
+            u = self.usage.setdefault(author, {"llm_calls": 0, "prompt_tokens": 0,
+                                               "output_tokens": 0, "thinking_tokens": 0})
+            u["llm_calls"] += 1
+            u["prompt_tokens"] += ev.usage_metadata.prompt_token_count or 0
+            u["output_tokens"] += ev.usage_metadata.candidates_token_count or 0
+            u["thinking_tokens"] += ev.usage_metadata.thoughts_token_count or 0
+        for part in (ev.content.parts if ev.content and ev.content.parts else []):
+            fc, fr = part.function_call, part.function_response
+            if fc and fc.name != "adk_request_input":
+                call = {"agent": author, "tool": fc.name, "args": dict(fc.args or {}),
+                        "source": "mcp" if fc.name in GRAPH_TOOL_NAMES else "function",
+                        "ok": None, "result_chars": 0}
+                self.tool_calls.append(call)
+                self._open[fc.id or fc.name] = call
+            if fr and fr.name != "adk_request_input":
+                call = self._open.pop(fr.id or fr.name, None)
+                if call is not None:
+                    text = json.dumps(fr.response, default=str)
+                    call["ok"] = '"error"' not in text and '"isError": true' not in text
+                    call["result_chars"] = len(text)
+
+    def totals(self) -> dict[str, int]:
+        keys = ("llm_calls", "prompt_tokens", "output_tokens", "thinking_tokens")
+        return {k: sum(u[k] for u in self.usage.values()) for k in keys}
+
+
+def estimate_cost(totals: dict[str, int], input_per_m: float, output_per_m: float) -> float:
+    """USD at the given per-million-token prices; thinking tokens bill as output."""
+    out = totals["output_tokens"] + totals["thinking_tokens"]
+    return round(totals["prompt_tokens"] / 1e6 * input_per_m + out / 1e6 * output_per_m, 6)
+
+
+async def _drive(runner, session_id: str, message, trace: Trace) -> list:
+    events = []
+    async for ev in runner.run_async(user_id=USER, session_id=session_id, new_message=message):
+        trace.add(ev)
+        events.append(ev)
+    return events
+
+
+async def generate_case_file(ring_id: str | None = None, model=None, sessions=None,
+                             graph_tools=None) -> dict[str, Any]:
+    """Investigate one ring (or the top of the queue) up to the analyst pause."""
+    from google.adk import Runner
+    from google.adk.workflow.utils._workflow_hitl_utils import get_request_input_interrupt_ids
+    from google.genai import types
+
+    configure_model_access()
+    model = model or MODEL
+    sessions = sessions or session_service()
+    graph = graph_tools or graph_toolset()
+    runner = Runner(node=build_fraud_desk(graph, model), app_name=APP,
+                    session_service=sessions)
+    session = await sessions.create_session(
+        app_name=APP, user_id=USER,
+        state={"target_ring_id": ring_id, "model_name": _model_name(model),
+               "thinking_level": THINKING_LEVEL})
     prompt = (f"Investigate ring {ring_id} and produce its case file." if ring_id else
-              "Triage the queue and produce a case file for the single "
-              "highest-priority ring.")
-    tool_calls = []
+              "Triage the queue and produce a case file for the single highest-priority ring.")
+    trace, started = Trace(), time.perf_counter()
     try:
-        async for ev in runner.run_async(user_id="analyst", session_id=session.id,
-                                         new_message=types.Content(
-                                             role="user", parts=[types.Part(text=prompt)])):
-            if ev.content and ev.content.parts:
-                for p in ev.content.parts:
-                    if p.function_call and p.function_call.name != "adk_request_input":
-                        tool_calls.append(f"{ev.author}: {p.function_call.name}")
+        events = await _drive(runner, session.id, types.Content(
+            role="user", parts=[types.Part(text=prompt)]), trace)
     finally:
         await runner.close()
-    state = (await ss.get_session(app_name=APP, user_id="analyst",
-                                  session_id=session.id)).state
-    casefile_md = state.get("casefile_md", "")
-    rid = ring_id
-    if not rid:
-        m = re.search(r"\bR-[\w.\-]+\b", casefile_md)
-        rid = m.group(0).rstrip(".,)") if m else "UNKNOWN"
-    txn_ids, missing_t, missing_a = (verify_citations(casefile_md) if casefile_md
-                                     else ([], [], []))
-    return {"ring_id": rid, "casefile_md": casefile_md, "txn_ids": txn_ids,
-            "missing_txns": missing_t, "missing_accounts": missing_a,
-            "tool_calls": tool_calls}
+        if graph_tools is None:
+            await graph.close()
+    state = (await sessions.get_session(app_name=APP, user_id=USER,
+                                        session_id=session.id)).state
+    interrupts = [i for ev in events for i in get_request_input_interrupt_ids(ev)]
+    v = state.get("verification") or {}
+    return {
+        "ring_id": v.get("ring_id") or ring_id, "session_id": session.id,
+        "interrupt_id": interrupts[-1] if interrupts else None,
+        "awaiting_decision": bool(interrupts), "outcome": state.get("outcome"),
+        "casefile_md": state.get("casefile_md", ""), "verification": v,
+        "verified": bool(v.get("passed")),
+        "txn_ids": v.get("cited_txn_ids", []), "missing_txns": v.get("missing_txns", []),
+        "missing_accounts": v.get("missing_accounts", []),
+        "tool_calls": trace.tool_calls, "usage": trace.usage, "usage_totals": trace.totals(),
+        "model": _model_name(model), "thinking_level": THINKING_LEVEL,
+        "seconds": round(time.perf_counter() - started, 1),
+    }
 
 
-def persist(casefile_md, ring_id, decision, note, txn_ids, project_id=PROJECT_ID):
-    """Write case_files + analyst_decisions via free-tier load jobs."""
-    from google.cloud import bigquery
-    client = bigquery.Client(project=project_id or None)
-    target_project = project_id or client.project
-    now = datetime.datetime.now(datetime.timezone.utc).isoformat()
-    a = re.search(r"Recommended Action.*?\b(" + "|".join(VALID_ACTIONS) + r")\b",
-                  casefile_md, re.S | re.I)
-    action = a.group(1).upper() if a else "UNSPECIFIED"
-    p = re.search(r"\b(" + "|".join(VALID_PATTERNS) + r")\b", casefile_md)
-    pattern = p.group(1) if p else ""
-    status = {"approve": "approved", "reject": "rejected",
-              "escalate": "escalated"}.get(decision, "draft")
+async def submit_decision(session_id: str, interrupt_id: str, decision: str, note: str = "",
+                          model=None, sessions=None) -> dict[str, Any]:
+    """Resume a paused case with the analyst's answer; returns the recorded outcome."""
+    from google.adk import Runner
+    from google.adk.workflow.utils._workflow_hitl_utils import create_request_input_response
+    from google.genai import types
 
-    cf_schema = [bigquery.SchemaField("ring_id", "STRING"),
-                 bigquery.SchemaField("created_at", "TIMESTAMP"),
-                 bigquery.SchemaField("pattern", "STRING"),
-                 bigquery.SchemaField("narrative_md", "STRING"),
-                 bigquery.SchemaField("evidence_txn_ids", "STRING", mode="REPEATED"),
-                 bigquery.SchemaField("recommended_action", "STRING"),
-                 bigquery.SchemaField("model", "STRING"),
-                 bigquery.SchemaField("status", "STRING")]
-    client.load_table_from_json(
-        [{"ring_id": ring_id, "created_at": now, "pattern": pattern,
-          "narrative_md": casefile_md, "evidence_txn_ids": txn_ids,
-          "recommended_action": action, "model": MODEL, "status": status}],
-        f"{target_project}.{DATASET}.case_files",
-        job_config=bigquery.LoadJobConfig(schema=cf_schema)).result()
-
-    ad_schema = [bigquery.SchemaField("ring_id", "STRING"),
-                 bigquery.SchemaField("decision", "STRING"),
-                 bigquery.SchemaField("note", "STRING"),
-                 bigquery.SchemaField("decided_at", "TIMESTAMP")]
-    client.load_table_from_json(
-        [{"ring_id": ring_id, "decision": decision, "note": note, "decided_at": now}],
-        f"{target_project}.{DATASET}.analyst_decisions",
-        job_config=bigquery.LoadJobConfig(schema=ad_schema)).result()
-    return {"status": status, "action": action, "pattern": pattern}
+    sessions = sessions or session_service()
+    graph = graph_toolset()           # not started: the resumed run makes no tool calls
+    runner = Runner(node=build_fraud_desk(graph, model or MODEL), app_name=APP,
+                    session_service=sessions)
+    trace = Trace()
+    try:
+        await _drive(runner, session_id, types.Content(role="user", parts=[
+            create_request_input_response(interrupt_id, {"decision": decision,
+                                                         "note": note})]), trace)
+    finally:
+        await runner.close()
+        await graph.close()
+    state = (await sessions.get_session(app_name=APP, user_id=USER,
+                                        session_id=session_id)).state
+    return {"session_id": session_id, "outcome": state.get("outcome")}
 
 
-async def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--ring-id", default=None)
-    ap.add_argument("--decision", default=None, choices=["approve", "reject", "escalate"])
+def _print_result(res: dict[str, Any]) -> None:
+    for c in res["tool_calls"]:
+        print(f"  [{c['source']:>8}] {c['agent']}: {c['tool']}({json.dumps(c['args'])})"
+              f" ok={c['ok']}")
+    print("\n===== CASE FILE =====\n" + res["casefile_md"])
+    for c in res["verification"].get("checks", []):
+        print(f"  [verify] {'PASS' if c['passed'] else 'FAIL'} {c['name']}: {c['detail']}")
+    print(f"[usage] {res['usage_totals']} model={res['model']} "
+          f"thinking={res['thinking_level']} {res['seconds']}s")
+
+
+async def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--ring-id")
+    ap.add_argument("--decision", choices=["approve", "reject", "escalate"])
     ap.add_argument("--note", default="")
-    ap.add_argument("--no-persist", action="store_true")
+    ap.add_argument("--resume", metavar="SESSION_ID")
+    ap.add_argument("--interrupt-id")
+    ap.add_argument("--trace-out")
     args = ap.parse_args()
 
-    print(f"[run] target={args.ring_id or 'top ring'} model={MODEL} project={PROJECT_ID}")
+    if args.resume:
+        if not (args.interrupt_id and args.decision):
+            ap.error("--resume needs --interrupt-id and --decision")
+        out = await submit_decision(args.resume, args.interrupt_id, args.decision, args.note)
+        print(json.dumps(out, indent=2, default=str))
+        return 0
+
     res = await generate_case_file(args.ring_id)
-    for tc in res["tool_calls"]:
-        print(f"  tool -> {tc}")
-    print("\n===== CASE FILE =====\n" + res["casefile_md"])
-
-    if not res["casefile_md"]:
-        print("FATAL: no case file produced")
-        sys.exit(2)
-    print(f"\n[verify] cited txn_ids: {len(res['txn_ids'])} | "
-          f"missing txns: {res['missing_txns'] or 'none'} | "
-          f"missing accounts: {res['missing_accounts'] or 'none'}")
-    if res["missing_txns"] or res["missing_accounts"]:
-        print("GROUNDING VIOLATION — IDs not in BigQuery. Not persisting.")
-        sys.exit(3)
-
-    decision = args.decision or (input(
-        "\nAnalyst decision [approve/reject/escalate]: ").strip() or "escalate")
-    note = args.note or f"decided via CLI runner ({decision})"
-    if not args.no_persist:
-        info = persist(res["casefile_md"], res["ring_id"], decision, note, res["txn_ids"])
-        print(f"[persist] {res['ring_id']} -> status={info['status']} action={info['action']}")
-    print("\n[done] workflow complete — case file verified"
-          + ("" if args.no_persist else " and persisted"))
+    _print_result(res)
+    if res["awaiting_decision"] and args.decision:
+        res["decision"] = await submit_decision(res["session_id"], res["interrupt_id"],
+                                                args.decision, args.note)
+        print(f"[decision] {res['decision']['outcome']}")
+    elif res["awaiting_decision"]:
+        print(f"[paused] verified case file awaiting a decision: --resume {res['session_id']}"
+              f" --interrupt-id {res['interrupt_id']} --decision approve|reject|escalate")
+    else:
+        print(f"[stopped] {res['outcome']}")
+    if args.trace_out:
+        pathlib.Path(args.trace_out).write_text(json.dumps(res, indent=2, default=str))
+    return 0 if res["verified"] else 3
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    sys.exit(asyncio.run(main()))

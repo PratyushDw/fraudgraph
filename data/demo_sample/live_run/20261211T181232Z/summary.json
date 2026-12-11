@@ -1,0 +1,99 @@
+{
+  "run_at_utc": "2026-12-11T18:12:32+00:00",
+  "model": "gemini-3.8-flash",
+  "thinking_level": "low",
+  "price_per_m_usd": {
+    "input": 0.75,
+    "output_incl_thinking": 3.75
+  },
+  "budget_usd": 10.0,
+  "estimated_spend_usd": 0.7822,
+  "stopped": null,
+  "rings": [
+    {
+      "ring_id": "R-bench-1m-20261211T153635-78",
+      "verified": false,
+      "outcome": {
+        "status": "rejected_by_verifier",
+        "failed_checks": [
+          "evidence_amount_sum",
+          "exposure_section"
+        ]
+      },
+      "cost_usd": 0.063217,
+      "mcp_tools_called": [
+        "find_ring_cycles",
+        "find_shared_device_neighbors",
+        "trace_fund_hops"
+      ]
+    },
+    {
+      "ring_id": "R-bench-1m-20261211T153635-81",
+      "verified": false,
+      "outcome": {
+        "status": "rejected_by_verifier",
+        "failed_checks": [
+          "evidence_amount_sum",
+          "exposure_section"
+        ]
+      },
+      "cost_usd": 0.187413,
+      "mcp_tools_called": [
+        "find_ring_cycles",
+        "find_shared_device_neighbors",
+        "trace_fund_hops"
+      ]
+    },
+    {
+      "ring_id": "R-bench-1m-20261211T153635-87",
+      "verified": true,
+      "outcome": {
+        "ring_id": "R-bench-1m-20261211T153635-87",
+        "status": "approved",
+        "pattern": "MULE_CHAIN",
+        "recommended_action": "FREEZE",
+        "decided_at": "2026-12-11T18:09:53"
+      },
+      "cost_usd": 0.06449,
+      "mcp_tools_called": [
+        "find_ring_cycles",
+        "find_shared_device_neighbors",
+        "trace_fund_hops"
+      ]
+    },
+    {
+      "ring_id": "R-bench-1m-20261211T153635-98",
+      "verified": false,
+      "outcome": {
+        "status": "rejected_by_verifier",
+        "failed_checks": [
+          "evidence_amount_sum",
+          "exposure_section"
+        ]
+      },
+      "cost_usd": 0.127071,
+      "mcp_tools_called": [
+        "find_ring_cycles",
+        "find_shared_device_neighbors",
+        "trace_fund_hops"
+      ]
+    },
+    {
+      "ring_id": "R-bench-1m-20261211T153635-37",
+      "verified": false,
+      "outcome": {
+        "status": "rejected_by_verifier",
+        "failed_checks": [
+          "evidence_amount_sum",
+          "exposure_section"
+        ]
+      },
+      "cost_usd": 0.339989,
+      "mcp_tools_called": [
+        "find_ring_cycles",
+        "find_shared_device_neighbors",
+        "trace_fund_hops"
+      ]
+    }
+  ]
+}

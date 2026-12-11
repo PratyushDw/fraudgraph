@@ -9,7 +9,7 @@
 
   <!-- Title -->
   <text x="440" y="40" text-anchor="middle" font-size="23" font-weight="700" fill="#202124">FraudGraph — Architecture</text>
-  <text x="440" y="62" text-anchor="middle" font-size="12.5" fill="#5F6368">GPU fraud-ring detection on a seeded synthetic graph · agentic investigation grounded in BigQuery · human decision</text>
+  <text x="440" y="62" text-anchor="middle" font-size="12.5" fill="#5F6368">GPU fraud-ring detection on a seeded synthetic graph · agentic investigation grounded in the warehouse · human decision</text>
 
   <!-- Legend -->
   <rect x="190" y="78" width="12" height="12" rx="2" fill="#F8F9FA" stroke="#9AA0A6" stroke-width="1.5"/>
@@ -66,19 +66,19 @@
 
   <line x1="440" y1="486" x2="440" y2="518" stroke="#5F6368" stroke-width="1.8" marker-end="url(#arrow)"/>
 
-  <!-- 2: BigQuery -->
+  <!-- 2: Warehouse -->
   <rect x="40" y="520" width="800" height="84" rx="10" fill="#E8F0FE" stroke="#4285F4" stroke-width="1.5"/>
-  <text x="60" y="544" font-size="14" font-weight="700" fill="#174EA6">2 · BigQuery warehouse — infra/schemas.sql, loaded by infra/setup.sh + infra/load_bq.sh</text>
+  <text x="60" y="544" font-size="14" font-weight="700" fill="#174EA6">2 · Warehouse — app/storage/backend.py: DuckDB over the Demo Sample, or BigQuery</text>
   <text x="60" y="564" font-size="11.5" fill="#3C4043">accounts · transactions · ring_assignments · ring_features · benchmarks · case_files · analyst_decisions</text>
-  <text x="60" y="582" font-size="11" font-style="italic" fill="#5F6368">Every number an agent cites comes from these tables. Ground-truth label columns are not exposed through the agents' queries.</text>
-  <text x="60" y="598" font-size="11" font-style="italic" fill="#5F6368">The July 2026 hackathon dataset (and its Cloud Storage bucket) was torn down after the event.</text>
+  <text x="60" y="582" font-size="11" font-style="italic" fill="#5F6368">Every number an agent cites comes from these tables. No agent tool exposes the ground-truth label columns.</text>
+  <text x="60" y="598" font-size="11" font-style="italic" fill="#5F6368">BigQuery DDL in infra/schemas.sql; the July 2026 hackathon dataset was torn down after the event.</text>
 
   <line x1="440" y1="604" x2="440" y2="636" stroke="#5F6368" stroke-width="1.8" marker-end="url(#arrow)"/>
-  <text x="452" y="626" font-size="10.5" font-style="italic" fill="#5F6368">MCP Toolbox for Databases: 4 parameterized queries (app/agents/tools.yaml)</text>
+  <text x="452" y="626" font-size="10.5" font-style="italic" fill="#5F6368">warehouse tools + FastMCP graph-tools server (read-only)</text>
 
   <!-- 3: ADK workflow -->
   <rect x="40" y="638" width="800" height="196" rx="10" fill="#F3E8FD" stroke="#A142F4" stroke-width="1.5"/>
-  <text x="60" y="662" font-size="14" font-weight="700" fill="#681DA8">3 · ADK 2.3 workflow fraud_desk — Gemini on Vertex AI (model set by FRAUDGRAPH_MODEL)</text>
+  <text x="60" y="662" font-size="14" font-weight="700" fill="#681DA8">3 · ADK 2.3 workflow fraud_desk — Gemini (FRAUDGRAPH_MODEL, default gemini-3.8-flash)</text>
 
   <rect x="60" y="678" width="170" height="80" rx="8" fill="#FFFFFF" stroke="#A142F4" stroke-width="1.2"/>
   <text x="74" y="700" font-size="12.5" font-weight="700" fill="#202124">Triage</text>
@@ -87,29 +87,29 @@
 
   <rect x="250" y="678" width="170" height="80" rx="8" fill="#FFFFFF" stroke="#A142F4" stroke-width="1.2"/>
   <text x="264" y="700" font-size="12.5" font-weight="700" fill="#202124">Investigator</text>
-  <text x="264" y="718" font-size="11" fill="#3C4043">ring summary, ring</text>
-  <text x="264" y="734" font-size="11" fill="#3C4043">transactions, account</text>
-  <text x="264" y="750" font-size="11" fill="#3C4043">profiles</text>
+  <text x="264" y="718" font-size="11" fill="#3C4043">ring txns, profiles +</text>
+  <text x="264" y="734" font-size="11" fill="#3C4043">MCP: ring cycles, fund</text>
+  <text x="264" y="750" font-size="11" fill="#3C4043">traces, shared devices</text>
 
   <rect x="440" y="678" width="170" height="80" rx="8" fill="#FFFFFF" stroke="#A142F4" stroke-width="1.2"/>
   <text x="454" y="700" font-size="12.5" font-weight="700" fill="#202124">Case file</text>
   <text x="454" y="718" font-size="11" fill="#3C4043">SAR-style report; every</text>
-  <text x="454" y="734" font-size="11" fill="#3C4043">claim cites a txn_id or</text>
-  <text x="454" y="750" font-size="11" fill="#3C4043">account_id</text>
+  <text x="454" y="734" font-size="11" fill="#3C4043">claim cites a txn_id; ends</text>
+  <text x="454" y="750" font-size="11" fill="#3C4043">with a JSON summary</text>
 
   <rect x="630" y="678" width="190" height="80" rx="8" fill="#FEF7E0" stroke="#F9AB00" stroke-width="1.2"/>
-  <text x="644" y="700" font-size="12.5" font-weight="700" fill="#202124">Approval interrupt</text>
-  <text x="644" y="718" font-size="11" fill="#3C4043">workflow pauses; the</text>
-  <text x="644" y="734" font-size="11" fill="#3C4043">runner saves the analyst's</text>
-  <text x="644" y="750" font-size="11" fill="#3C4043">decision to BigQuery</text>
+  <text x="644" y="700" font-size="12.5" font-weight="700" fill="#202124">Analyst approval</text>
+  <text x="644" y="718" font-size="11" fill="#3C4043">paused session stored</text>
+  <text x="644" y="734" font-size="11" fill="#3C4043">(SQLite); the decision</text>
+  <text x="644" y="750" font-size="11" fill="#3C4043">resumes it and is saved</text>
 
   <line x1="230" y1="718" x2="248" y2="718" stroke="#5F6368" stroke-width="1.5" marker-end="url(#arrow)"/>
   <line x1="420" y1="718" x2="438" y2="718" stroke="#5F6368" stroke-width="1.5" marker-end="url(#arrow)"/>
   <line x1="610" y1="718" x2="628" y2="718" stroke="#5F6368" stroke-width="1.5" marker-end="url(#arrow)"/>
 
   <rect x="60" y="772" width="760" height="48" rx="8" fill="#FFFFFF" stroke="#A142F4" stroke-width="1.2" stroke-dasharray="4 3"/>
-  <text x="74" y="792" font-size="12" font-weight="700" fill="#202124">Citation check (app/agents/run_fraud_desk.py)</text>
-  <text x="74" y="810" font-size="11" fill="#3C4043">Every cited txn_id / account_id is looked up in BigQuery before the case file is saved; a file citing a missing ID is rejected.</text>
+  <text x="74" y="792" font-size="12" font-weight="700" fill="#202124">Verifier node (app/agents/verifier.py) — fails closed, before any human sees the file</text>
+  <text x="74" y="810" font-size="11" fill="#3C4043">Every cited ID must exist and connect to the ring; Evidence rows and both totals must match the warehouse (±0.01).</text>
 
   <line x1="440" y1="834" x2="440" y2="866" stroke="#5F6368" stroke-width="1.8" marker-end="url(#arrow)"/>
   <text x="452" y="856" font-size="10.5" font-style="italic" fill="#5F6368">ranked ring queue + case files</text>
@@ -119,7 +119,7 @@
   <text x="60" y="892" font-size="14" font-weight="700" fill="#174EA6">4 · Analyst console — app/console/streamlit_app.py (Streamlit)</text>
   <text x="60" y="912" font-size="11.5" fill="#3C4043">Tabs: Overview (speed-up + detection quality) · Ring queue (exposure × risk) · Ring detail (money-flow subgraph,</text>
   <text x="60" y="930" font-size="11.5" fill="#3C4043">case file, Approve / Escalate / Reject) · Benchmark (CPU vs GPU)</text>
-  <text x="60" y="946" font-size="11" font-style="italic" fill="#5F6368">Ran on Cloud Run for the July 2026 hackathon; since taken down. Runs locally against your own BigQuery project.</text>
+  <text x="60" y="946" font-size="11" font-style="italic" fill="#5F6368">Ran on Cloud Run for the July 2026 hackathon (since taken down); reads BigQuery today, DuckDB mode is planned.</text>
 
   <line x1="440" y1="952" x2="440" y2="984" stroke="#5F6368" stroke-width="1.8" marker-end="url(#arrow)"/>
   <text x="452" y="974" font-size="10.5" font-style="italic" fill="#5F6368">human-in-the-loop</text>
@@ -131,6 +131,6 @@
   <text x="60" y="1047" font-size="11" font-style="italic" fill="#5F6368">Decisions are written to the analyst_decisions table (audit trail).</text>
 
   <!-- Footer -->
-  <text x="440" y="1092" text-anchor="middle" font-size="11" fill="#5F6368">NVIDIA: cuDF · cuGraph on a Colab T4  |  Google Cloud: BigQuery · Vertex AI (Gemini) · Cloud Run (hackathon only)  |  google-adk 2.3 · MCP Toolbox</text>
+  <text x="440" y="1092" text-anchor="middle" font-size="11" fill="#5F6368">NVIDIA: cuDF · cuGraph on a Colab T4  |  Google: Gemini API / Vertex AI · BigQuery (optional) · Cloud Run (hackathon only)  |  google-adk 2.3 · FastMCP · DuckDB</text>
   <text x="440" y="1112" text-anchor="middle" font-size="11" fill="#5F6368">All data is synthetic. Detection settings were fixed before the seeded benchmark run and not tuned on ground truth.</text>
 </svg>

@@ -67,3 +67,57 @@ def test_demo_sample_fixture():
     detected = tables["ring_assignments"].query("method == 'leiden'")
     assert set(detected.ring_id) == set(tables["ring_features"].ring_id)
     assert sum(p.stat().st_size for p in DEMO.glob("*.parquet")) < 2_000_000
+
+
+# Stage 2: case files from the spend-approved live run ------------------------------
+LIVE = DEMO / "live_run"
+
+
+def _latest_traces():
+    """ring_id -> newest trace (run folders are named by UTC timestamp)."""
+    traces = {}
+    for path in sorted(LIVE.glob("*/R-*.json")):
+        traces[path.stem] = json.loads(path.read_text(encoding="utf-8"))
+    return traces
+
+
+def test_stored_case_files_reverify_and_match_their_traces():
+    from app.agents.verifier import verify_case_file
+    from app.storage import get_backend
+
+    be = get_backend()
+    stored = be.query("SELECT ring_id, pattern, recommended_action, evidence_txn_ids, model, "
+                      "status FROM {case_files}")
+    traces = _latest_traces()
+    assert stored, "Stage 2 case files missing"
+    assert len({r["ring_id"] for r in stored}) == len(stored)            # no duplicates
+    for row in stored:
+        trace = traces[row["ring_id"]]
+        res = verify_case_file(trace["casefile_md"], row["ring_id"])
+        assert res.passed, (row["ring_id"], res.failed())
+        assert row["pattern"] == res.summary["pattern"]
+        assert row["recommended_action"] == res.summary["recommended_action"]
+        assert list(row["evidence_txn_ids"]) == res.summary["evidence_txn_ids"]
+        assert row["model"] == trace["model"] == "gemini-3.8-flash"
+        assert trace["mcp_tools_called"] == ["find_ring_cycles", "find_shared_device_neighbors",
+                                             "trace_fund_hops"]
+
+
+def test_every_stored_case_file_has_one_decision():
+    from app.storage import get_backend
+
+    be = get_backend()
+    cases = {r["ring_id"]: r["status"] for r in be.query("SELECT ring_id, status FROM "
+                                                         "{case_files}")}
+    decisions = be.query("SELECT ring_id, decision, note FROM {analyst_decisions}")
+    assert sorted(d["ring_id"] for d in decisions) == sorted(cases)
+    status = {"approve": "approved", "reject": "rejected", "escalate": "escalated"}
+    for d in decisions:
+        assert cases[d["ring_id"]] == status[d["decision"]]
+        assert d["note"].startswith("Sample decision")
+
+
+def test_live_traces_hold_no_ground_truth_or_secrets():
+    for path in LIVE.glob("*/*.json"):
+        text = path.read_text(encoding="utf-8")
+        assert not any(m in text for m in ("is_mule_gt", "is_fraud_gt", "GT-", "AIza")), path

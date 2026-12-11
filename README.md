@@ -13,11 +13,13 @@ FraudGraph does two things about that:
    3.2 seconds on a Colab T4, about 45× faster than pandas + NetworkX (142
    seconds) on the same machine. GPU-only ring detection (seeded Leiden and ring
    extraction) adds 4.3 seconds at 10M.
-2. **Investigates them with agents.** An ADK workflow (Gemini on Vertex AI)
-   triages the queue, pulls the evidence out of BigQuery through parameterized
-   SQL tools, and writes a SAR-style case file where every claim cites a real
-   transaction ID. A human analyst approves, rejects or escalates — the agent
-   never acts on its own.
+2. **Investigates them with agents.** An ADK workflow (Gemini, `gemini-3.8-flash`
+   by default) triages the queue, gathers evidence through parameterized
+   warehouse tools and a custom MCP server of graph tools (money cycles, fund
+   traces, shared devices), and writes a SAR-style case file. A deterministic
+   verifier checks every cited ID, evidence row and total against the warehouse
+   before an analyst sees it; the analyst approves, rejects or escalates — the
+   agent never acts on its own.
 
 **Console:** deployed on Cloud Run for the hackathon (July 2026) and since taken
 down; screenshots below and in `assets/screenshots/`.
@@ -100,21 +102,39 @@ them come from that run, not the seeded run above.
 
 ![Architecture](assets/architecture.svg)
 
-- **Google Cloud:** BigQuery (single source of truth for transactions, rings,
-  case files and decisions), Vertex AI (Gemini; model set by `FRAUDGRAPH_MODEL`),
-  Cloud Run for the console during the hackathon. The July build ran Gemini
-  2.5 Flash.
+- **Warehouse:** one storage layer ([app/storage/backend.py](app/storage/backend.py))
+  over DuckDB (the committed Demo Sample, no credentials) or BigQuery. The
+  hackathon ran on BigQuery and Cloud Run, since torn down.
+- **Model:** Gemini through the Gemini API or Vertex AI; `FRAUDGRAPH_MODEL`
+  (default `gemini-3.8-flash`) with a low thinking level. The July build ran
+  Gemini 2.5 Flash.
 - **NVIDIA:** cuDF for the ETL/feature stage, cuGraph for WCC / Louvain /
   PageRank / Leiden, on a Colab T4
-- **Agents:** google-adk 2.3 workflow (triage → investigator → case-file →
-  human approval as a workflow interrupt), with MCP Toolbox for Databases as
-  the tool layer — the agents can only run the four parameterized queries in
-  [app/agents/tools.yaml](app/agents/tools.yaml), nothing else
+- **Agents:** google-adk 2.3 workflow: triage → investigator → case-file →
+  verify → analyst approval → record decision. Each agent gets only the tools it
+  needs. The four warehouse lookups are parameterized queries
+  ([warehouse_tools.py](app/agents/warehouse_tools.py)); the Investigator also
+  gets a read-only FastMCP server ([graph_tools.py](app/mcp_server/graph_tools.py))
+  with `find_ring_cycles`, `trace_fund_hops` and `find_shared_device_neighbors`.
+  No tool exposes the generator's ground-truth labels.
 
-The case-file agents are deliberately boxed in: every factual claim must cite a
-txn_id or account_id returned by a tool call, and the runner re-checks every
-cited ID against BigQuery before a case file can be persisted. A file citing a
-transaction that doesn't exist gets rejected.
+The case file is boxed in by [verifier.py](app/agents/verifier.py), a deterministic
+gate that fails closed. It rejects a case file that cites nothing, cites an ID that
+doesn't exist (any length), cites a transaction or account unconnected to the ring,
+has an Evidence Table row that differs from the warehouse, or states a ring total
+or evidence sum off by more than 0.01. Pattern and recommended action come from a
+structured block, not from prose. A verified case file pauses the workflow; the
+paused session is stored (SQLite), so the analyst's decision can come later and
+resumes the same workflow, which then writes the case file and the decision.
+
+**Live run (11 Dec 2026, `gemini-3.8-flash`, thinking level low):** five Demo Sample
+rings, one per injected fraud pattern. Every Investigator called all three MCP graph
+tools, and every cited ID, evidence row and ring total checked out. On the first pass
+the verifier still rejected four of five case files: the model had added up its own
+evidence amounts wrong (off by 0.08 to 80,050). The Case-File agent now gets an exact
+`sum_transaction_amounts` tool instead, and the rerun verified all four. The five
+verified case files and their sample decisions are in `data/demo_sample/`, with the
+traces of both runs in `data/demo_sample/live_run/` (about $1.47 of API usage).
 
 ## Data
 
@@ -160,10 +180,11 @@ bash infra/setup.sh
 gcloud storage cp -r data/1m gs://$BUCKET/raw/1m
 SCALE=1m bash infra/load_bq.sh
 
-# 4. Agents, locally (needs the MCP Toolbox server + Vertex AI access)
-export FRAUDGRAPH_PROJECT_ID=<project>
-toolbox --config app/agents/tools.yaml --enable-api &
-python app/agents/run_fraud_desk.py            # investigates the top ring
+# 4. Agents, locally, over the Demo Sample (DuckDB; needs only a Gemini API key,
+#    set GEMINI_API_KEY in the environment or in a gitignored .env file)
+python app/agents/run_fraud_desk.py --ring-id R-bench-1m-20261211T153635-78
+#    a verified case file pauses for a decision; resume it with the printed
+#    --resume <session> --interrupt-id <id> --decision approve|reject|escalate
 
 # 5. Console, locally
 streamlit run app/console/streamlit_app.py
@@ -187,12 +208,15 @@ generator/generate.py                     synthetic transaction-graph generator
 notebooks/01_gpu_pipeline_benchmark.ipynb GPU pipeline + CPU-vs-GPU benchmark
 benchmarks/                               seeded Colab T4 results (per scale, per stage)
 data/demo_sample/                         Demo Sample (subset of 1M graph), Parquet
-app/agents/                               ADK workflow, tools.yaml, CLI runner
+app/agents/                               ADK workflow, warehouse tools, verifier, runner
+app/mcp_server/graph_tools.py             FastMCP graph-tools server (read-only, stdio)
+app/storage/backend.py                    DuckDB / BigQuery storage layer
+scripts/stage2_live_run.py                the spend-approved live run behind the Demo Sample case files
 app/console/streamlit_app.py              analyst console (Cloud Run)
 infra/                                    BigQuery DDL + one-shot setup scripts
 assets/                                   architecture diagram, benchmark chart
 tests/                                    offline tests (pytest, no GPU / GCP)
-Dockerfile                                console + toolbox container
+Dockerfile                                console container
 ```
 
 ## License

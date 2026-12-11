@@ -1,7 +1,13 @@
 # FraudGraph — pinned dependencies (Python 3.11)
-# Agents (ADK 2.x Workflow Runtime + MCP Toolbox tool layer)
-google-adk[toolbox]==2.3.0
+# Agents (ADK 2.x workflow) + the graph-tools MCP server.
+# fastmcp/mcp stay on the mcp 1.x line: ADK 2.3.0's MCP client needs mcp<2.
+google-adk==2.3.0
 google-genai==2.10.0
+fastmcp==2.14.7
+mcp==1.30.0
+
+# Local warehouse over the committed Demo Sample (no GCP needed)
+duckdb==1.5.6
 
 # Console + warehouse access
 streamlit==1.58.0

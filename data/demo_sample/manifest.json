@@ -233,5 +233,41 @@
       "total_amount": 1613912.3900000001,
       "gt_topology": "NONE"
     }
-  ]
+  ],
+  "stage2_live_run": {
+    "label": "Stage 2: case files and sample analyst decisions from a spend-approved live run",
+    "model": "gemini-3.8-flash",
+    "thinking_level": "low",
+    "access": "Gemini API",
+    "script": "scripts/stage2_live_run.py",
+    "rows": {
+      "case_files": 5,
+      "analyst_decisions": 5
+    },
+    "runs": [
+      {
+        "folder": "live_run/20261211T181232Z",
+        "rings": 5,
+        "verified_and_stored": 1,
+        "rejected_by_verifier": 4,
+        "rejection_reason": "evidence_amount_sum / exposure_section: the model's own addition of the Evidence Table amounts was wrong",
+        "estimated_spend_usd": 0.7822
+      },
+      {
+        "folder": "live_run/20261211T182002Z",
+        "rings": 4,
+        "verified_and_stored": 4,
+        "rejected_by_verifier": 0,
+        "change_before_run": "Case-File agent given sum_transaction_amounts (exact warehouse total) to copy instead of adding amounts itself",
+        "estimated_spend_usd": 0.6878
+      }
+    ],
+    "estimated_spend_usd_total": 1.47,
+    "mcp_tools_called_live": [
+      "find_ring_cycles",
+      "find_shared_device_neighbors",
+      "trace_fund_hops"
+    ],
+    "decisions_note": "sample decisions recorded by the run script through the workflow's resume step, following the agent's recommendation (all FREEZE -> approve); not made by a human analyst"
+  }
 }
