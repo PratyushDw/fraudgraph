@@ -1,7 +1,11 @@
 """Warehouse access for FraudGraph: one small interface over two engines.
 
 - DuckDB (default): reads the Parquet tables in FRAUDGRAPH_DATA_DIR, by default the
-  committed Demo Sample in data/demo_sample/. No credentials, no network.
+  committed Demo Sample in data/demo_sample/. No credentials, no network. With the
+  default directory, new case files and decisions go to a gitignored local overlay
+  (FRAUDGRAPH_LOCAL_DIR, default data/local/) and are read together with the committed
+  rows, so using the console never edits the committed fixture. An explicit
+  FRAUDGRAPH_DATA_DIR is written in place.
 - BigQuery (optional): dataset FRAUDGRAPH_DATASET (default `fraudgraph`) in project
   FRAUDGRAPH_PROJECT_ID.
 
@@ -27,6 +31,7 @@ from typing import Any, Protocol
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 DEFAULT_DATA_DIR = REPO_ROOT / "data" / "demo_sample"
+DEFAULT_LOCAL_DIR = REPO_ROOT / "data" / "local"
 
 # Column order matches infra/schemas.sql.
 SCHEMAS: dict[str, dict[str, str]] = {
@@ -89,15 +94,21 @@ def _check_writable(table: str) -> None:
 
 
 class DuckDBBackend:
-    """Parquet files in one directory, one file per table (`<table>.parquet`)."""
+    """Parquet files in one directory, one file per table (`<table>.parquet`).
+
+    `write_dir` is where case_files / analyst_decisions are appended: the data dir itself
+    when one is given (argument or FRAUDGRAPH_DATA_DIR), otherwise the local overlay.
+    """
 
     name = "duckdb"
 
     def __init__(self, data_dir: str | os.PathLike | None = None):
         import duckdb
 
-        self.data_dir = pathlib.Path(data_dir or os.environ.get("FRAUDGRAPH_DATA_DIR")
-                                     or DEFAULT_DATA_DIR)
+        explicit = data_dir or os.environ.get("FRAUDGRAPH_DATA_DIR")
+        self.data_dir = pathlib.Path(explicit or DEFAULT_DATA_DIR)
+        self.write_dir = self.data_dir if explicit else pathlib.Path(
+            os.environ.get("FRAUDGRAPH_LOCAL_DIR") or DEFAULT_LOCAL_DIR)
         if not self.data_dir.is_dir():
             raise FileNotFoundError(f"DuckDB data dir not found: {self.data_dir}")
         self._con = duckdb.connect(":memory:")
@@ -106,17 +117,24 @@ class DuckDBBackend:
             self._register(table)
 
     def _path(self, table: str) -> pathlib.Path:
-        return self.data_dir / f"{table}.parquet"
+        return self.write_dir / f"{table}.parquet"
+
+    def _sources(self, table: str) -> list[pathlib.Path]:
+        paths = [self.data_dir / f"{table}.parquet"]
+        if table in WRITABLE_TABLES and self.write_dir != self.data_dir:
+            paths.append(self._path(table))
+        return [p for p in paths if p.exists()]
 
     def _register(self, table: str) -> None:
-        path = self._path(table)
+        sources = self._sources(table)
         kind = self._con.execute("SELECT table_type FROM information_schema.tables "
                                  "WHERE table_name = ?", [table]).fetchone()
         if kind:
             self._con.execute(f'DROP {"VIEW" if kind[0] == "VIEW" else "TABLE"} "{table}"')
-        if path.exists():   # DDL can't take bound parameters; the path is ours, quoted
-            self._con.execute(
-                f"CREATE VIEW \"{table}\" AS SELECT * FROM read_parquet('{_sql_str(path)}')")
+        if sources:   # DDL can't take bound parameters; the paths are ours, quoted
+            files = ", ".join(f"'{_sql_str(p)}'" for p in sources)
+            self._con.execute(f'CREATE VIEW "{table}" AS SELECT * FROM '
+                              f"read_parquet([{files}], union_by_name = true)")
         else:
             cols = ", ".join(f'"{c}" {t}' for c, t in SCHEMAS[table].items())
             self._con.execute(f'CREATE TABLE "{table}" ({cols})')
@@ -151,6 +169,7 @@ class DuckDBBackend:
         new = pa.Table.from_pylist([{c: r.get(c) for c in schema.names} for r in rows],
                                    schema=schema)
         path = self._path(table)
+        path.parent.mkdir(parents=True, exist_ok=True)
         with self._lock:
             if path.exists():
                 new = pa.concat_tables([pq.read_table(path).cast(schema), new])

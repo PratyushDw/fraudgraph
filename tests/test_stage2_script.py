@@ -57,7 +57,7 @@ def test_dotenv_loader_never_overrides(tmp_path, monkeypatch):
     env = tmp_path / ".env"
     env.write_text("# comment\nGEMINI_API_KEY='abc'\nFRAUDGRAPH_MODEL=x\n")
     monkeypatch.setenv("FRAUDGRAPH_MODEL", "keep")
-    assert stage2.load_dotenv(env) == ["GEMINI_API_KEY"]
+    assert stage2.load_dotenv(env) == ["GEMINI_API_KEY"]   # shared app.env loader
     import os
     assert os.environ["FRAUDGRAPH_MODEL"] == "keep"
     monkeypatch.delenv("GEMINI_API_KEY")
@@ -90,3 +90,9 @@ def test_billing_error_stops_cleanly_and_writes_nothing(tmp_path, demo_copy):
     assert len(summary["rings"]) == 1 and "402" in summary["rings"][0]["error"]
     assert not (tmp_path / "live_run").exists()
     assert get_backend().query("SELECT count(*) AS n FROM {case_files}")[0]["n"] == 0
+
+
+def test_tests_never_read_the_repo_env_file():
+    from app import env
+    assert env.DEFAULT_ENV_PATH.name == "no.env" and not env.DEFAULT_ENV_PATH.exists()
+    assert env.load_dotenv() == []               # default path is isolated under pytest

@@ -1,0 +1,7 @@
+# Allowlist: the build context holds only what the Dockerfile copies.
+*
+!requirements.txt
+!app/
+!data/demo_sample/
+**/__pycache__
+**/*.pyc

@@ -1,139 +1,146 @@
-"""FraudGraph analyst console - Streamlit app served on Cloud Run.
+"""FraudGraph analyst console — Streamlit app over DuckDB (Demo Sample) or BigQuery.
 
-Four tabs: overview KPIs, ring queue, ring detail (subgraph + case file +
-approve/reject/escalate) and the benchmark. Every panel reads the BigQuery
-warehouse that the GPU pipeline and the agent workflow populate; analyst
-decisions are written back to `analyst_decisions` and `case_files`. The live
-"generate case file" button runs the agent workflow (Gemini, warehouse tools and the
-graph-tools MCP server) up to the verifier and the analyst pause; the decision buttons
-resume that paused workflow, which records the case file and the decision. When the
-agent runtime is unavailable the console shows the persisted case file instead.
+Four tabs: overview KPIs, ring queue, ring detail (money-flow subgraph + FastMCP
+graph-tools preview + verified case file + deterministic verifier inspector + durable
+HITL decision resume) and the CPU-vs-GPU benchmark.
+
+By default (`FRAUDGRAPH_BACKEND=duckdb` or no `FRAUDGRAPH_PROJECT_ID`), every panel
+runs locally over the committed Demo Sample (`data/demo_sample/`) with zero credentials
+and zero network calls. Setting `GEMINI_API_KEY` (or Vertex AI credentials) enables the
+live "Generate fresh case file" button.
 """
 
-import os
+from __future__ import annotations
 
-import pandas as pd
-import streamlit as st
+import pathlib
+import sys
 
-PROJECT_ID = (os.environ.get("FRAUDGRAPH_PROJECT_ID")
-              or os.environ.get("GOOGLE_CLOUD_PROJECT") or "")
-DATASET = "fraudgraph"
-RISK_THRESHOLD = 60
+REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+import matplotlib.pyplot as plt  # noqa: E402
+import pandas as pd  # noqa: E402
+import streamlit as st  # noqa: E402
+
+from app import env  # noqa: E402
+
+env.load_dotenv()      # optional gitignored .env (e.g. GEMINI_API_KEY); real env vars win
+
+from app.agents.fraud_desk.agent import MODEL  # noqa: E402
+from app.console import helpers  # noqa: E402
+from app.mcp_server.graph_tools import find_ring_cycles  # noqa: E402
+from app.storage import get_backend  # noqa: E402
 
 st.set_page_config(page_title="FraudGraph — Analyst Console", page_icon="🕸️",
                    layout="wide")
 
-
-@st.cache_resource
-def bq():
-    from google.cloud import bigquery
-    return bigquery.Client(project=PROJECT_ID or None)
-
-
-@st.cache_data(ttl=120, show_spinner=False)
-def q(sql: str) -> pd.DataFrame:
-    return bq().query(sql).to_dataframe()
-
-
-def table(name: str) -> str:
-    return f"`{PROJECT_ID}.{DATASET}.{name}`" if PROJECT_ID else f"`{DATASET}.{name}`"
-
-
 st.title("🕸️ FraudGraph — Fraud-Ring Investigation Desk")
-st.caption("GPU-accelerated ring detection (cuDF / cuGraph) · ADK 2.x agent mesh "
-           "(Gemini 2.5 Flash) · human-in-the-loop approval · synthetic, "
-           "PaySim-seeded data")
 
 try:
-    bq()
+    backend = get_backend()
+    meta = helpers.dataset_meta(backend)
     connected = True
-except Exception as e:  # noqa: BLE001
+except Exception as exc:  # noqa: BLE001
+    backend = None
+    meta = {"backend": "unavailable", "is_demo_sample": False, "label": "unavailable"}
     connected = False
-    st.error(f"BigQuery not reachable ({e}). Set FRAUDGRAPH_PROJECT_ID / credentials.")
+    st.error(f"Warehouse not reachable ({exc}). Check FRAUDGRAPH_BACKEND / data directory.")
+
+st.caption(
+    f"GPU ring detection (cuDF / cuGraph) · ADK 2.3 workflow ({MODEL}) + FastMCP graph tools "
+    f"· deterministic verifier · warehouse: {meta['label']}"
+)
+
+if connected and meta["backend"] == "duckdb":
+    st.info(
+        f"**{meta['label']}** — zero-credential local mode (DuckDB). Browse pre-generated "
+        "verified case files, inspect deterministic verifier checks and FastMCP graph-tool "
+        "outputs across all four tabs; set `GEMINI_API_KEY` (or Vertex AI env vars) to "
+        "generate fresh live case files. Decisions you record here are saved to "
+        "`data/local/` (gitignored), never into the committed Demo Sample."
+    )
 
 tab_overview, tab_queue, tab_detail, tab_bench = st.tabs(
-    ["📊 Overview", "📋 Ring queue", "🔬 Ring detail", "⚡ Benchmark"])
+    ["📊 Overview", "📋 Ring queue", "🔬 Ring detail", "⚡ Benchmark"]
+)
 
 
 # --------------------------------------------------------------- Overview
 with tab_overview:
     if connected:
         try:
-            k = q(f"""
-                SELECT COUNT(*) AS rings,
-                       COALESCE(SUM(total_amount), 0) AS exposure,
-                       COUNTIF(risk_score >= {RISK_THRESHOLD}) AS high_risk
-                FROM {table('ring_features')}""").iloc[0]
-            cf = q(f"SELECT COUNT(*) AS n FROM {table('case_files')}").iloc[0]["n"]
-            dec = q(f"SELECT COUNT(*) AS n FROM {table('analyst_decisions')}").iloc[0]["n"]
+            kpis = helpers.fetch_overview_kpis(backend=backend)
             c1, c2, c3, c4 = st.columns(4)
-            c1.metric("Rings detected", f"{int(k['rings']):,}")
-            c2.metric("Exposure at risk", f"₹{float(k['exposure']):,.0f}")
-            c3.metric("High-risk rings", f"{int(k['high_risk']):,}", help=f"risk ≥ {RISK_THRESHOLD}")
-            c4.metric("Case files · decisions", f"{int(cf)} · {int(dec)}")
-        except Exception as e:  # noqa: BLE001
-            st.warning(f"KPIs unavailable: {e}")
+            c1.metric("Rings in warehouse", f"{kpis['rings']:,}")
+            c2.metric("Internal ring exposure", f"₹{kpis['exposure']:,.0f}")
+            c3.metric("High-risk rings", f"{kpis['high_risk']:,}",
+                      help=f"risk ≥ {helpers.RISK_THRESHOLD}")
+            c4.metric("Case files · decisions",
+                      f"{kpis['case_files']} · {kpis['decisions']}")
+        except Exception as exc:  # noqa: BLE001
+            st.warning(f"KPIs unavailable: {exc}")
 
         st.divider()
         left, right = st.columns(2)
         with left:
             st.subheader("⚡ Acceleration headline")
             try:
-                b = q(f"""
-                    SELECT n_edges,
-                       ROUND(SUM(IF(engine='gpu' AND NOT warm, wall_seconds, 0)), 1) AS gpu_s,
-                       ROUND(SUM(IF(engine='cpu' AND NOT warm, wall_seconds, 0)), 1) AS cpu_s
-                    FROM {table('benchmarks')}
-                    WHERE operation IN ('load_parquet','etl_features','graph_build',
-                                        'wcc','louvain','pagerank')
-                    GROUP BY n_edges ORDER BY n_edges""")
-                big = b[b.cpu_s > 0].sort_values("n_edges").tail(1)
-                if not big.empty:
-                    r = big.iloc[0]
-                    st.metric(f"End-to-end at {int(r['n_edges']/1e6)}M edges",
-                              f"GPU {r['gpu_s']}s  vs  CPU {r['cpu_s']}s",
-                              f"{r['cpu_s']/max(r['gpu_s'],0.1):.0f}× faster")
-                st.caption("Same Colab T4 VM, cold runs; full table in the Benchmark tab.")
-            except Exception as e:  # noqa: BLE001
-                st.info(f"Benchmark headline pending: {e}")
+                bench_summary = helpers.summarize_benchmarks(
+                    helpers.fetch_cold_benchmarks(backend=backend)
+                )
+                head = bench_summary["headline"]
+                if head is not None:
+                    st.metric(
+                        f"5 matched stages at {head['label']} edges",
+                        f"GPU {head['gpu_5_s']:.1f}s  vs  CPU {head['cpu_5_s']:.1f}s",
+                        f"{head['speedup_5']:.1f}× faster",
+                    )
+                    six_note = ""
+                    if head["gpu_6_s"] is not None and head["cpu_6_s"] is not None:
+                        six_note = (f" All 6 stages incl. Louvain: GPU {head['gpu_6_s']:.1f}s "
+                                    f"vs CPU {head['cpu_6_s']:.1f}s ({head['speedup_6']:.0f}×).")
+                    st.caption(
+                        "Same Colab T4 VM, cold runs, latest run per scale (load, ETL, "
+                        "graph build, WCC, PageRank; Louvain excluded from headline due to "
+                        f"1M GPU singleton collapse).{six_note}"
+                    )
+                else:
+                    st.info("No paired CPU/GPU benchmark rows found.")
+            except Exception as exc:  # noqa: BLE001
+                st.info(f"Benchmark headline pending: {exc}")
+
         with right:
             st.subheader("🎯 Detection quality vs ground truth")
             try:
-                pr = q(f"""
-                    WITH flagged AS (
-                      SELECT DISTINCT ra.account_id
-                      FROM {table('ring_assignments')} ra
-                      JOIN {table('ring_features')} rf USING (ring_id)
-                      WHERE ra.method='leiden' AND rf.risk_score >= {RISK_THRESHOLD})
-                    SELECT
-                      COUNTIF(a.is_mule_gt AND f.account_id IS NOT NULL) AS tp,
-                      COUNTIF(NOT a.is_mule_gt AND f.account_id IS NOT NULL) AS fp,
-                      COUNTIF(a.is_mule_gt AND f.account_id IS NULL) AS fn
-                    FROM {table('accounts')} a
-                    LEFT JOIN flagged f ON a.account_id = f.account_id""").iloc[0]
-                tp, fp, fn = int(pr.tp), int(pr.fp), int(pr.fn)
-                prec = tp / (tp + fp) if tp + fp else 0.0
-                rec = tp / (tp + fn) if tp + fn else 0.0
+                pr = helpers.fetch_detection_quality(backend=backend)
                 m1, m2 = st.columns(2)
-                m1.metric("Precision", f"{prec:.1%}")
-                m2.metric("Recall", f"{rec:.1%}")
-                st.caption(f"Accounts flagged in a ring (risk ≥ {RISK_THRESHOLD}) scored "
-                           "against generator ground truth - possible because the data "
-                           "is synthetic and labelled.")
-            except Exception as e:  # noqa: BLE001
-                st.info(f"Precision/recall pending: {e}")
+                m1.metric("Precision", f"{pr['precision']:.1%}")
+                m2.metric("Recall", f"{pr['recall']:.1%}")
+                if meta["is_demo_sample"]:
+                    st.caption(
+                        f"Sample-only figure over the 22 Demo Sample rings (risk ≥ "
+                        f"{helpers.RISK_THRESHOLD}; rings were chosen for topology coverage, "
+                        "which inflates recall). Full seeded 1M graph: 77.3% precision, "
+                        "33.9% recall."
+                    )
+                else:
+                    st.caption(
+                        f"Accounts flagged in a ring (risk ≥ {helpers.RISK_THRESHOLD}) "
+                        "scored against generator ground truth on synthetic data."
+                    )
+            except Exception as exc:  # noqa: BLE001
+                st.info(f"Precision/recall pending: {exc}")
 
         st.divider()
         st.subheader("Recent analyst decisions")
         try:
-            st.dataframe(q(f"""SELECT ring_id, decision, note, decided_at
-                              FROM {table('analyst_decisions')}
-                              ORDER BY decided_at DESC LIMIT 10"""),
+            st.dataframe(helpers.fetch_recent_decisions(backend=backend),
                          width="stretch", hide_index=True)
-        except Exception as e:  # noqa: BLE001
-            st.info(f"No decisions yet: {e}")
+        except Exception as exc:  # noqa: BLE001
+            st.info(f"No decisions yet: {exc}")
     else:
-        st.info("Connect BigQuery to populate the overview.")
+        st.info("Connect a warehouse backend to populate the overview.")
 
 
 # --------------------------------------------------------------- Ring queue
@@ -141,217 +148,241 @@ with tab_queue:
     st.subheader("Investigation queue — ranked by exposure × risk")
     if connected:
         try:
-            queue = q(f"""
-                SELECT ring_id, pattern_label, risk_score, n_accounts, n_txns,
-                       ROUND(total_amount, 0) AS total_amount,
-                       ROUND(cyclicity, 3) AS cyclicity, ROUND(fanin_ratio, 3) AS fanin_ratio
-                FROM {table('ring_features')}
-                ORDER BY risk_score * total_amount DESC LIMIT 100""")
-            st.dataframe(queue, width="stretch", hide_index=True,
-                         column_config={"total_amount": st.column_config.NumberColumn(
-                             "total_amount (₹)", format="%.0f")})
-            st.caption(f"{len(queue)} rings · click the Ring detail tab to investigate one.")
-        except Exception as e:  # noqa: BLE001
-            st.warning(f"Queue unavailable: {e}")
+            queue = helpers.fetch_ring_queue(backend=backend)
+            st.dataframe(
+                queue, width="stretch", hide_index=True,
+                column_config={
+                    "total_amount": st.column_config.NumberColumn(
+                        "total_amount (₹)", format="%.0f"
+                    )
+                },
+            )
+            st.caption(f"{len(queue)} rings · open the Ring detail tab to inspect one.")
+        except Exception as exc:  # noqa: BLE001
+            st.warning(f"Queue unavailable: {exc}")
     else:
-        st.info("Connect BigQuery to load the ring queue.")
+        st.info("Connect a warehouse backend to load the ring queue.")
 
 
 # --------------------------------------------------------------- Ring detail
-def draw_subgraph(members, edges_df):
-    import matplotlib.pyplot as plt
-    import networkx as nx
-    g = nx.from_pandas_edgelist(edges_df, "src_account", "dst_account",
-                                edge_attr="amount", create_using=nx.DiGraph())
-    fig, ax = plt.subplots(figsize=(7, 5))
-    if g.number_of_nodes():
-        pos = nx.spring_layout(g, seed=42, k=0.9)
-        nx.draw_networkx_nodes(g, pos, node_color="#76B900", node_size=520,
-                               edgecolors="#3E6606", ax=ax)
-        nx.draw_networkx_edges(g, pos, edge_color="#5F6368", width=1.4,
-                               arrows=True, arrowsize=12, ax=ax,
-                               connectionstyle="arc3,rad=0.08")
-        nx.draw_networkx_labels(g, pos, font_size=7, ax=ax)
-    ax.set_title(f"Ring subgraph — {g.number_of_nodes()} members, "
-                 f"{g.number_of_edges()} internal flows")
-    ax.axis("off")
-    return fig
-
-
 with tab_detail:
     if connected:
         try:
-            rings = q(f"""SELECT ring_id, pattern_label, risk_score, total_amount
-                         FROM {table('ring_features')}
-                         ORDER BY risk_score * total_amount DESC LIMIT 100""")
-            labels = {f"{r.ring_id}  ·  {r.pattern_label}  ·  risk {r.risk_score}": r.ring_id
-                      for r in rings.itertuples()}
-            pick = st.selectbox("Select a ring to investigate", list(labels))
-            ring_id = labels[pick]
+            rings = helpers.fetch_ring_queue(backend=backend)
+            if rings.empty:
+                st.info("No detected rings in the warehouse.")
+            else:
+                labels = {
+                    f"{r.ring_id}  ·  {r.pattern_label}  ·  risk {r.risk_score}": r.ring_id
+                    for r in rings.itertuples()
+                }
+                pick = st.selectbox("Select a ring to investigate", list(labels))
+                ring_id = labels[pick]
+                summ = helpers.fetch_ring_summary_row(ring_id, backend=backend)
 
-            summ = q(f"SELECT * FROM {table('ring_features')} "
-                     f"WHERE ring_id = '{ring_id}'").iloc[0]
-            m = st.columns(5)
-            m[0].metric("Pattern", summ.pattern_label)
-            m[1].metric("Risk", f"{summ.risk_score}")
-            m[2].metric("Accounts", f"{int(summ.n_accounts)}")
-            m[3].metric("Exposure", f"₹{summ.total_amount:,.0f}")
-            m[4].metric("Cyclicity", f"{summ.cyclicity:.2f}")
+                if summ is not None:
+                    cols = st.columns(5)
+                    cols[0].metric("Pattern", str(summ["pattern_label"]))
+                    cols[1].metric("Risk", f"{summ['risk_score']}")
+                    cols[2].metric("Accounts", f"{int(summ['n_accounts'])}")
+                    cols[3].metric("Exposure", f"₹{float(summ['total_amount']):,.0f}")
+                    cols[4].metric("Cyclicity", f"{float(summ['cyclicity']):.2f}")
 
-            gcol, ccol = st.columns([1, 1])
-            with gcol:
-                st.subheader("Money-flow subgraph")
-                try:
-                    members = q(f"""SELECT account_id FROM {table('ring_assignments')}
-                                   WHERE ring_id='{ring_id}' AND method='leiden'""")["account_id"].tolist()
-                    if members:
-                        ids = ",".join(f"'{a}'" for a in members)
-                        edges_df = q(f"""SELECT src_account, dst_account, SUM(amount) AS amount
-                                        FROM {table('transactions')}
-                                        WHERE src_account IN ({ids}) AND dst_account IN ({ids})
-                                        GROUP BY src_account, dst_account""")
-                        st.pyplot(draw_subgraph(members, edges_df))
-                    else:
-                        st.info("No detected members for this ring.")
-                except Exception as e:  # noqa: BLE001
-                    st.warning(f"Subgraph unavailable: {e}")
-
-            with ccol:
-                st.subheader("Case file")
-                persisted = q(f"""SELECT narrative_md, recommended_action, status, model,
-                                        created_at
-                                 FROM {table('case_files')} WHERE ring_id='{ring_id}'
-                                 ORDER BY created_at DESC LIMIT 1""")
-                gen = st.button("🤖 Generate fresh case file (live agent)",
-                                help="Runs the ADK workflow: triage → investigate → "
-                                     "case-file, grounded in BigQuery.")
-                casefile_md, pending = None, None
-                if gen:
-                    with st.spinner("Running triage → investigator → case-file agents…"):
+                    gcol, ccol = st.columns([1, 1])
+                    with gcol:
+                        st.subheader("Money-flow subgraph")
                         try:
-                            import asyncio
-
-                            from app.agents.run_fraud_desk import generate_case_file
-                            res = asyncio.run(generate_case_file(ring_id))
-                            if not res["verified"]:
-                                failed = [c["name"] for c in
-                                          res["verification"].get("checks", [])
-                                          if not c["passed"]]
-                                st.error(f"Verifier rejected the case file: {failed}")
+                            members, edges_df = helpers.fetch_ring_subgraph(
+                                ring_id, backend=backend
+                            )
+                            if members:
+                                fig = helpers.draw_subgraph(edges_df, members)
+                                try:
+                                    st.pyplot(fig)
+                                finally:
+                                    plt.close(fig)
                             else:
-                                st.session_state[f"cf_{ring_id}"] = res
-                                st.success(f"Verified · {len(res['txn_ids'])} cited txns "
-                                           "checked against the warehouse.")
-                        except Exception as e:  # noqa: BLE001
-                            st.warning(f"Live agent unavailable here ({e}). "
-                                       "Showing the persisted case file.")
-                pending = st.session_state.get(f"cf_{ring_id}")
-                if pending:
-                    casefile_md = pending["verification"]["narrative_md"]
-                if not casefile_md and not persisted.empty:
-                    casefile_md = persisted.iloc[0]["narrative_md"]
-                    st.caption(f"Persisted case file · {persisted.iloc[0]['model']} · "
-                               f"status: {persisted.iloc[0]['status']}")
+                                st.info("No detected members for this ring.")
+                        except Exception as exc:  # noqa: BLE001
+                            st.warning(f"Subgraph unavailable: {exc}")
 
-                if casefile_md:
-                    with st.container(height=380, border=True):
-                        st.markdown(casefile_md)
-                if pending and pending.get("awaiting_decision"):
-                    st.markdown("**Analyst decision**")
-                    note = st.text_input("Note", key=f"note_{ring_id}",
-                                         placeholder="rationale recorded with the decision")
-                    d1, d2, d3 = st.columns(3)
-                    decision = None
-                    if d1.button("✅ Approve (freeze)", key=f"ap_{ring_id}"):
-                        decision = "approve"
-                    if d2.button("⤴️ Escalate", key=f"es_{ring_id}"):
-                        decision = "escalate"
-                    if d3.button("❌ Reject", key=f"rj_{ring_id}"):
-                        decision = "reject"
-                    if decision:
-                        try:
-                            import asyncio
+                        with st.expander("🔍 Graph-tools preview: find_ring_cycles "
+                                         "(same function the MCP server exposes, run "
+                                         "in-process, $0)"):
+                            cycle_info = find_ring_cycles(ring_id)
+                            st.caption(
+                                f"Cycles found: **{cycle_info.get('cycles_found', 0)}** · "
+                                f"Internal txns: **{cycle_info.get('internal_txns', 0)}** · "
+                                "Internal volume: "
+                                f"**₹{cycle_info.get('internal_amount', 0.0):,.2f}**"
+                            )
+                            if cycle_info.get("cycles"):
+                                top = cycle_info["cycles"][0]
+                                path = " → ".join(top["accounts"])
+                                st.code(
+                                    f"{top['n_hops']}-hop cycle (bottleneck "
+                                    f"₹{top['bottleneck_amount']:,.2f}):\n{path}"
+                                )
 
-                            from app.agents.run_fraud_desk import submit_decision
-                            out = asyncio.run(submit_decision(
-                                pending["session_id"], pending["interrupt_id"], decision,
-                                note or f"decided via console ({decision})"))
-                            st.session_state.pop(f"cf_{ring_id}", None)
-                            q.clear()
-                            st.success(f"Decision '{decision}' recorded: {out['outcome']}")
-                        except Exception as e:  # noqa: BLE001
-                            st.error(f"Could not record decision: {e}")
-                elif not casefile_md:
-                    st.info("No case file yet — click *Generate* above.")
-        except Exception as e:  # noqa: BLE001
-            st.warning(f"Ring detail unavailable: {e}")
+                    with ccol:
+                        st.subheader("Case file")
+                        persisted = helpers.fetch_persisted_case_file(ring_id, backend=backend)
+                        gen = st.button(
+                            "🤖 Generate fresh case file (live agent)",
+                            help="Runs the ADK workflow (triage → investigator → casefile "
+                                 "→ verifier) using GEMINI_API_KEY or Vertex AI.",
+                        )
+                        if gen:
+                            if not helpers.live_generation_configured():
+                                st.warning(
+                                    "No live model credentials configured. Set "
+                                    "`GEMINI_API_KEY` (or `GOOGLE_GENAI_USE_VERTEXAI=TRUE` "
+                                    "with `FRAUDGRAPH_PROJECT_ID`) to generate a new case "
+                                    "file."
+                                )
+                            else:
+                                with st.spinner(
+                                    "Running triage → investigator → case-file agents…"
+                                ):
+                                    try:
+                                        import asyncio
+
+                                        from app.agents.run_fraud_desk import generate_case_file
+
+                                        res = asyncio.run(generate_case_file(ring_id))
+                                        if not res["verified"]:
+                                            failed = [
+                                                c["name"]
+                                                for c in res["verification"].get("checks", [])
+                                                if not c["passed"]
+                                            ]
+                                            st.error(
+                                                f"Verifier rejected the case file: {failed}"
+                                            )
+                                        else:
+                                            st.session_state[f"cf_{ring_id}"] = res
+                                            st.success(
+                                                f"Verified · {len(res['txn_ids'])} cited txns "
+                                                "checked against the warehouse."
+                                            )
+                                    except Exception as exc:  # noqa: BLE001
+                                        st.warning(
+                                            f"Live agent unavailable ({exc}). "
+                                            "Showing persisted case file if available."
+                                        )
+
+                        pending = st.session_state.get(f"cf_{ring_id}")
+                        casefile_md = None
+                        if pending:
+                            casefile_md = pending["verification"]["narrative_md"]
+                        elif persisted is not None:
+                            casefile_md = persisted["narrative_md"]
+                            ev_count = len(persisted.get("evidence_txn_ids") or [])
+                            st.caption(
+                                f"Persisted case file · model: `{persisted['model']}` · "
+                                f"status: **{persisted['status']}** · action: "
+                                f"`{persisted['recommended_action']}` · "
+                                f"{ev_count} evidence txns"
+                            )
+
+                        if casefile_md:
+                            with st.container(height=380, border=True):
+                                st.markdown(helpers.escape_markdown_dollars(casefile_md))
+
+                        if persisted is not None and not pending:
+                            v_res, source = helpers.reverify_stored_case(
+                                persisted, float(summ["total_amount"]), backend=backend
+                            )
+                            passed_n = sum(1 for c in v_res.checks if c.passed)
+                            what = ("on the original agent output from its live-run trace"
+                                    if source == "original" else
+                                    "on the stored row; ring total and evidence sum taken "
+                                    "from the warehouse")
+                            label = (
+                                f"{'✅' if v_res.passed else '⚠️'} Deterministic verifier: "
+                                f"{passed_n}/{len(v_res.checks)} checks passed {what} ($0)"
+                            )
+                            with st.expander(label):
+                                checks_df = pd.DataFrame([
+                                    {"check": c.name,
+                                     "status": "PASS" if c.passed else "FAIL",
+                                     "detail": c.detail}
+                                    for c in v_res.checks
+                                ])
+                                st.dataframe(checks_df, width="stretch", hide_index=True)
+
+                        if pending and pending.get("awaiting_decision"):
+                            st.markdown("**Analyst decision (resumes paused ADK session)**")
+                            note = st.text_input(
+                                "Note", key=f"note_{ring_id}",
+                                placeholder="rationale recorded with the decision",
+                            )
+                            d1, d2, d3 = st.columns(3)
+                            decision = None
+                            if d1.button("✅ Approve (freeze)", key=f"ap_{ring_id}"):
+                                decision = "approve"
+                            if d2.button("⤴️ Escalate", key=f"es_{ring_id}"):
+                                decision = "escalate"
+                            if d3.button("❌ Reject", key=f"rj_{ring_id}"):
+                                decision = "reject"
+                            if decision:
+                                try:
+                                    import asyncio
+
+                                    from app.agents.run_fraud_desk import submit_decision
+
+                                    out = asyncio.run(
+                                        submit_decision(
+                                            pending["session_id"], pending["interrupt_id"],
+                                            decision,
+                                            note or f"decided via console ({decision})",
+                                        )
+                                    )
+                                    st.session_state.pop(f"cf_{ring_id}", None)
+                                    st.success(
+                                        f"Decision '{decision}' recorded: {out['outcome']}"
+                                    )
+                                except Exception as exc:  # noqa: BLE001
+                                    st.error(f"Could not record decision: {exc}")
+                        elif not casefile_md:
+                            st.info(
+                                "No pre-generated case file for this ring in the Demo Sample "
+                                "(5 representative rings carry live-verified case files). "
+                                "Set `GEMINI_API_KEY` and click *Generate* above to run the "
+                                "agents live."
+                            )
+        except Exception as exc:  # noqa: BLE001
+            st.warning(f"Ring detail unavailable: {exc}")
     else:
-        st.info("Connect BigQuery to investigate rings.")
+        st.info("Connect a warehouse backend to investigate rings.")
 
 
 # --------------------------------------------------------------- Benchmark
 with tab_bench:
-    st.subheader("CPU vs GPU — same VM, cold runs")
+    st.subheader("CPU vs GPU — same Colab T4 VM, cold runs")
     if connected:
         try:
-            b = q(f"""SELECT n_edges, engine, operation, wall_seconds, status
-                     FROM {table('benchmarks')} WHERE NOT warm""")
-            stages = ["load_parquet", "etl_features", "graph_build", "wcc",
-                      "louvain", "pagerank"]
-            b = b[b.operation.isin(stages)]
-            sizes = sorted(b.n_edges.unique())
-            rows = []
-            for n in sizes:
-                row = {"edges": f"{int(n/1e6)}M"}
-                for eng in ("gpu", "cpu"):
-                    sub = b[(b.n_edges == n) & (b.engine == eng)]
-                    if sub.empty:
-                        row[eng.upper()] = "—"
-                    elif sub.status.astype(str).str.startswith("DNF").any():
-                        row[eng.upper()] = "DNF"
-                    else:
-                        row[eng.upper()] = f"{sub.wall_seconds.sum():.1f}s"
-                rows.append(row)
-            summary = pd.DataFrame(rows)
-
-            import matplotlib.pyplot as plt
-            import numpy as np
-            fig, ax = plt.subplots(figsize=(9, 4.5))
-            x = np.arange(len(sizes))
-            for off, (eng, color) in enumerate([("cpu", "#5F6368"), ("gpu", "#76B900")]):
-                vals, hatch = [], []
-                for n in sizes:
-                    sub = b[(b.n_edges == n) & (b.engine == eng)]
-                    if sub.empty:
-                        vals.append(0)
-                        hatch.append(False)
-                    elif sub.status.astype(str).str.startswith("DNF").any():
-                        vals.append(1800)
-                        hatch.append(True)
-                    else:
-                        vals.append(sub.wall_seconds.sum())
-                        hatch.append(False)
-                bars = ax.bar(x + (off - 0.5) * 0.4, vals, width=0.38, color=color,
-                              label=eng.upper())
-                for i, (v, h) in enumerate(zip(vals, hatch)):
-                    if v > 0:
-                        bars[i].set_hatch("//" if h else None)
-                        ax.text(x[i] + (off - 0.5) * 0.4, v,
-                                "DNF" if h else f"{v:.0f}s", ha="center",
-                                va="bottom", fontsize=8)
-            ax.set_yscale("log")
-            ax.set_xticks(x, [f"{int(n/1e6)}M" for n in sizes])
-            ax.set_ylabel("end-to-end wall seconds (log)")
-            ax.set_xlabel("transaction edges")
-            ax.set_title("FraudGraph pipeline — GPU (cuDF+cuGraph) vs CPU (pandas+NetworkX)")
-            ax.legend()
-            cc1, cc2 = st.columns([2, 1])
-            cc1.pyplot(fig)
-            cc2.dataframe(summary, width="stretch", hide_index=True)
-            st.caption("Methodology: identical logical operations both engines; same "
-                       "Colab T4 VM (its CPU vs its GPU); cold timings; CPU omitted above "
-                       "10M (exceeds VM RAM). Full provenance in the `benchmarks` table.")
-        except Exception as e:  # noqa: BLE001
-            st.warning(f"Benchmark unavailable: {e}")
+            cold_rows = helpers.fetch_cold_benchmarks(backend=backend)
+            bench_summary = helpers.summarize_benchmarks(cold_rows)
+            per_size = bench_summary["per_size"]
+            if not per_size:
+                st.info("No benchmark rows in the warehouse.")
+            else:
+                cc1, cc2 = st.columns([2, 1])
+                fig = helpers.draw_benchmark_chart(per_size)
+                try:
+                    cc1.pyplot(fig)
+                finally:
+                    plt.close(fig)
+                cc2.dataframe(bench_summary["table"], width="stretch", hide_index=True)
+                st.caption(
+                    "Methodology: latest cold run per scale (no multi-run double-counting) "
+                    "on the same Colab T4 VM (`SEED = 42`). Primary chart and 5-stage columns "
+                    "cover the 5 matched stages (load, ETL, graph build, WCC, PageRank); "
+                    "6-stage columns add Louvain (which collapsed to singletons on GPU at 1M). "
+                    "CPU baseline not run above 10M (exceeds Colab RAM)."
+                )
+        except Exception as exc:  # noqa: BLE001
+            st.warning(f"Benchmark unavailable: {exc}")
     else:
-        st.info("Connect BigQuery to load the benchmark.")
+        st.info("Connect a warehouse backend to load the benchmark.")

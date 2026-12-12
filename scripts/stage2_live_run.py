@@ -36,6 +36,7 @@ if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
 from app.agents import run_fraud_desk as rfd  # noqa: E402
+from app.env import load_dotenv  # noqa: E402
 from app.storage import get_backend  # noqa: E402
 
 # Gemini 3.8 Flash, standard paid tier, introductory rate through 31 Dec 2026 (USD per
@@ -47,21 +48,6 @@ FATAL_API_CODES = {401, 402, 403, 429}
 SAMPLE_DECISION = {"FREEZE": "approve", "ENHANCED_MONITORING": "escalate",
                    "DISMISS": "reject"}
 OUT_DIR = REPO / "data" / "demo_sample" / "live_run"
-
-
-def load_dotenv(path: pathlib.Path = REPO / ".env") -> list[str]:
-    """Load KEY=VALUE lines into os.environ (existing values win). Returns key names."""
-    loaded = []
-    if path.exists():
-        for line in path.read_text(encoding="utf-8").splitlines():
-            line = line.strip()
-            if line and not line.startswith("#") and "=" in line:
-                key, value = line.split("=", 1)
-                key, value = key.strip(), value.strip().strip('"').strip("'")
-                if key and value and key not in os.environ:
-                    os.environ[key] = value
-                    loaded.append(key)
-    return loaded
 
 
 def pin_demo_sample() -> None:

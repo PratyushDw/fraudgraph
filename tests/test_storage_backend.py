@@ -132,3 +132,35 @@ def test_bigquery_append_and_read_only():
     assert payload[0]["decided_at"] == "2026-12-11T00:00:00"
     with pytest.raises(ValueError):
         be.query("UPDATE {accounts} SET geo = 'x'")
+
+
+def _case_row(status):
+    return {"ring_id": RING, "created_at": dt.datetime(2026, 12, 12, 9, 0), "pattern": "CYCLE",
+            "narrative_md": "# x", "evidence_txn_ids": ["T1"], "recommended_action": "FREEZE",
+            "model": "m", "status": status}
+
+
+def test_default_demo_sample_writes_go_to_the_local_overlay(tmp_path, monkeypatch):
+    overlay = tmp_path / "local"
+    monkeypatch.setenv("FRAUDGRAPH_LOCAL_DIR", str(overlay))
+    committed = b.DEFAULT_DATA_DIR / "case_files.parquet"
+    before = committed.read_bytes()
+    be = b.get_backend()
+    assert be.data_dir == b.DEFAULT_DATA_DIR and be.write_dir == overlay
+    n0 = be.query("SELECT count(*) AS n FROM {case_files}")[0]["n"]
+    be.append("case_files", [_case_row("escalated")])
+    assert committed.read_bytes() == before                     # fixture untouched
+    assert (overlay / "case_files.parquet").exists()
+    rows = be.query("SELECT status FROM {case_files} WHERE ring_id = @r", r=RING)
+    assert be.query("SELECT count(*) AS n FROM {case_files}")[0]["n"] == n0 + 1
+    assert "escalated" in {r["status"] for r in rows}             # read back with the rest
+    b.reset_backend()                                             # a new process sees it too
+    assert b.get_backend().query("SELECT count(*) AS n FROM {case_files}")[0]["n"] == n0 + 1
+
+
+def test_explicit_data_dir_is_written_in_place(demo_copy):
+    be = b.get_backend()
+    assert be.write_dir == be.data_dir == demo_copy
+    be.append("analyst_decisions", [{"ring_id": RING, "decision": "approve", "note": "",
+                                     "decided_at": dt.datetime(2026, 12, 12)}])
+    assert (demo_copy / "analyst_decisions.parquet").exists()

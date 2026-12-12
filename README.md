@@ -1,5 +1,7 @@
 # FraudGraph
 
+[![CI](https://github.com/PratyushDw/fraudgraph/actions/workflows/ci.yml/badge.svg)](https://github.com/PratyushDw/fraudgraph/actions/workflows/ci.yml)
+
 Fraud rings don't look like fraud one transaction at a time. A mule account
 receiving forty small transfers looks like a shopkeeper; a laundering loop looks
 like friends paying each other back. The pattern only shows up when you look at
@@ -21,8 +23,10 @@ FraudGraph does two things about that:
    before an analyst sees it; the analyst approves, rejects or escalates — the
    agent never acts on its own.
 
-**Console:** deployed on Cloud Run for the hackathon (July 2026) and since taken
-down; screenshots below and in `assets/screenshots/`.
+**Console:** runs locally out of the box over the committed DuckDB Demo Sample
+with zero credentials (`streamlit run app/console/streamlit_app.py`); deployed
+on Cloud Run for the July 2026 hackathon and since taken down (screenshots
+below and in `assets/screenshots/`).
 
 Built solo for the Google Gen AI Academy APAC Cohort 2 hackathon, Problem
 Statement 2 (NVIDIA acceleration track).
@@ -136,6 +140,26 @@ evidence amounts wrong (off by 0.08 to 80,050). The Case-File agent now gets an 
 verified case files and their sample decisions are in `data/demo_sample/`, with the
 traces of both runs in `data/demo_sample/live_run/` (about $1.47 of API usage).
 
+## Evaluation (`evals/`)
+
+[evals/run_evals.py](evals/run_evals.py) evaluates 14 golden cases (10 fraud rings
+across all five injected topologies, 1 noisy 89-account mixed community containing an
+embedded 4-account loop, and 3 zero-mule high-volume benign decoy rings). By default it
+blocks external network sockets and runs at **$0**; `--live` enforces a hard
+`--confirm-spend` gate before making any API call.
+
+| Check / Capability | Result | Provenance |
+|---|---:|---|
+| FastMCP graph-tools invariants & zero GT leakage | `14/14` | `offline deterministic ($0)` |
+| Hardened verifier — valid golden case files accepted | `14/14` | `offline deterministic ($0)` |
+| Hardened verifier — stored pattern & action from the summary block, not negated prose | `14/14` | `offline deterministic ($0)` |
+| Hardened verifier — adversarial corruptions rejected (14 × 6 modes) | `84/84` | `offline deterministic ($0)` |
+| End-to-end ADK + stdio MCP + SQLite HITL resume (scripted model; exercises the `FREEZE` / `ENHANCED_MONITORING` / `DISMISS` decision paths, not agent judgment) | `3/3` | `offline deterministic ($0)` |
+| Live `gemini-3.8-flash` — all 3 FastMCP tools invoked | `5/5` | `verified live` (committed traces) |
+| Live `gemini-3.8-flash` — verifier pass before `sum_transaction_amounts` | `1/5` (`4` arithmetic errors caught) | `verified live` (Run 1 traces) |
+| Live `gemini-3.8-flash` — final verifier pass with `sum_transaction_amounts` | `5/5` | `verified live` (committed Demo Sample) |
+| Live `gemini-3.8-flash` — remaining 9 golden cases (5 secondary fraud + 1 mixed + 3 decoys) | `0/9` run live | `not run live (offline only)` |
+
 ## Data
 
 All data is synthetic, produced by [generator/generate.py](generator/generate.py).
@@ -163,8 +187,26 @@ records how it was built.
 
 ## Running it yourself
 
+**Zero-credential local demo (30 seconds — no GCP account, no API key):**
+
 ```bash
 pip install -r requirements.txt
+streamlit run app/console/streamlit_app.py
+```
+
+Zero-credential mode runs over the committed **Demo Sample (subset of 1M graph)** in
+DuckDB and covers browsing all four console tabs (including the five pre-generated
+verified case files), running the 10-check deterministic verifier, and executing the
+FastMCP graph-tools server. Generating *brand-new* AI case files requires configuring a
+live `GEMINI_API_KEY` (or Vertex AI credentials). Case files and decisions you record
+locally are saved to `data/local/` (gitignored) and shown alongside the committed ones,
+so the committed Demo Sample never changes.
+
+```bash
+# Offline lint, tests, and 14-case golden evaluation suite ($0, zero network)
+pip install -r requirements-dev.txt
+ruff check . && pytest -q
+python -m evals.run_evals
 
 # 1. Generate a transaction graph (any machine, no GPU needed; 1M edges ~ 2s)
 python generator/generate.py --edges 1e6 --out data/1m --seed 42
@@ -174,30 +216,29 @@ python generator/generate.py --edges 1e6 --out data/1m --seed 42
 #    one scale per session (Runtime -> Restart session in between). No GCP
 #    needed: results are written to fraudgraph_outputs/ and downloaded as a zip.
 
-# 3. GCP setup (BigQuery dataset + tables, bucket, service account)
-export PROJECT_ID=<project> BUCKET=<unique-bucket-name>
-bash infra/setup.sh
-gcloud storage cp -r data/1m gs://$BUCKET/raw/1m
-SCALE=1m bash infra/load_bq.sh
-
-# 4. Agents, locally, over the Demo Sample (DuckDB; needs only a Gemini API key,
-#    set GEMINI_API_KEY in the environment or in a gitignored .env file)
+# 3. Agents, locally, over the Demo Sample (DuckDB; needs only a Gemini API key
+#    in GEMINI_API_KEY or a gitignored .env file; the CLI and console read .env)
 python app/agents/run_fraud_desk.py --ring-id R-bench-1m-20261211T153635-78
 #    a verified case file pauses for a decision; resume it with the printed
 #    --resume <session> --interrupt-id <id> --decision approve|reject|escalate
 
-# 5. Console, locally
-streamlit run app/console/streamlit_app.py
+# 4. Optional GCP setup (BigQuery dataset + tables, bucket, service account)
+export PROJECT_ID=<project> BUCKET=<unique-bucket-name>
+bash infra/setup.sh
+gcloud storage cp -r data/1m gs://$BUCKET/raw/1m
+SCALE=1m bash infra/load_bq.sh
 ```
 
 Deploying the console to Cloud Run is optional (the hackathon GCP resources —
 GCS bucket, BigQuery dataset, and Cloud Run service — were torn down after the
-event). To deploy against your own GCP project from the repo root:
+event). The container defaults to zero-credential DuckDB mode (`docker build -t
+fraudgraph . && docker run -p 8080:8080 fraudgraph`); to deploy against your
+own BigQuery + Vertex AI project from the repo root:
 
 ```bash
 gcloud run deploy fraudgraph-console --source . --region asia-south1 \
   --service-account "fraudgraph-app@${PROJECT_ID}.iam.gserviceaccount.com" \
-  --set-env-vars "FRAUDGRAPH_PROJECT_ID=${PROJECT_ID},GOOGLE_CLOUD_PROJECT=${PROJECT_ID}" \
+  --set-env-vars "FRAUDGRAPH_BACKEND=bigquery,FRAUDGRAPH_PROJECT_ID=${PROJECT_ID},GOOGLE_CLOUD_PROJECT=${PROJECT_ID},GOOGLE_GENAI_USE_VERTEXAI=TRUE" \
   --allow-unauthenticated --memory 1Gi
 ```
 
@@ -207,16 +248,18 @@ gcloud run deploy fraudgraph-console --source . --region asia-south1 \
 generator/generate.py                     synthetic transaction-graph generator
 notebooks/01_gpu_pipeline_benchmark.ipynb GPU pipeline + CPU-vs-GPU benchmark
 benchmarks/                               seeded Colab T4 results (per scale, per stage)
-data/demo_sample/                         Demo Sample (subset of 1M graph), Parquet
+data/demo_sample/                         Demo Sample (subset of 1M graph, all 7 tables)
 app/agents/                               ADK workflow, warehouse tools, verifier, runner
 app/mcp_server/graph_tools.py             FastMCP graph-tools server (read-only, stdio)
 app/storage/backend.py                    DuckDB / BigQuery storage layer
-scripts/stage2_live_run.py                the spend-approved live run behind the Demo Sample case files
-app/console/streamlit_app.py              analyst console (Cloud Run)
+app/console/                              Streamlit analyst console + backend helpers
+evals/                                    14-case offline-first golden evaluation harness
+scripts/stage2_live_run.py                spend-approved live run for Demo Sample cases
 infra/                                    BigQuery DDL + one-shot setup scripts
-assets/                                   architecture diagram, benchmark chart
-tests/                                    offline tests (pytest, no GPU / GCP)
-Dockerfile                                console container
+assets/                                   architecture diagram, benchmark chart, screenshots
+tests/                                    offline pytest suite (no GPU / GCP / API spend)
+.github/workflows/ci.yml                  GitHub Actions CI (ruff + pytest, $0)
+Dockerfile                                console container (DuckDB default)
 ```
 
 ## License

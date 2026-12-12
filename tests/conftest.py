@@ -12,11 +12,17 @@ DEMO_DIR = os.path.join(REPO, "data", "demo_sample")
 
 
 @pytest.fixture(autouse=True)
-def _offline_env(monkeypatch):
-    """Every test runs as a fresh, credential-free machine: no GCP or Gemini settings."""
+def _offline_env(monkeypatch, tmp_path_factory):
+    """Every test runs as a fresh, credential-free machine: no GCP or Gemini settings, the
+    repo's .env is never read (the default .env path points at an empty folder; tests that
+    want a .env pass an explicit path), and console writes land in a throwaway overlay."""
     for key in list(os.environ):
         if key.startswith(("FRAUDGRAPH_", "GOOGLE_")) or key in ("GEMINI_API_KEY",):
             monkeypatch.delenv(key, raising=False)
+    from app import env
+    scratch = tmp_path_factory.mktemp("isolated")
+    monkeypatch.setattr(env, "DEFAULT_ENV_PATH", scratch / "no.env")
+    monkeypatch.setenv("FRAUDGRAPH_LOCAL_DIR", str(scratch / "local"))
     from app.storage import reset_backend
     reset_backend()
     yield

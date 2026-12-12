@@ -18,7 +18,7 @@ CLI:
 
 Model access is read from the environment when a run starts (nothing at import time):
 GOOGLE_API_KEY / GEMINI_API_KEY for the Gemini API, or GOOGLE_GENAI_USE_VERTEXAI=TRUE
-with FRAUDGRAPH_PROJECT_ID for Vertex AI.
+with FRAUDGRAPH_PROJECT_ID for Vertex AI. The CLI also reads a gitignored .env file.
 """
 
 from __future__ import annotations
@@ -213,6 +213,9 @@ async def main() -> int:
     ap.add_argument("--interrupt-id")
     ap.add_argument("--trace-out")
     args = ap.parse_args()
+    from app.env import load_dotenv
+
+    load_dotenv()                     # optional gitignored .env; real env vars win
 
     if args.resume:
         if not (args.interrupt_id and args.decision):
