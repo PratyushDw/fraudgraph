@@ -32,5 +32,5 @@ jobs:
       - name: Lint with ruff
         run: ruff check .
 
-      - name: Run offline pytest suite ($0, zero GCP credentials)
+      - name: Run tests (offline, no credentials)
         run: pytest -q

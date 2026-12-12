@@ -1,20 +1,20 @@
-"""Golden evaluation harness for FraudGraph (offline deterministic $0 by default).
+"""Evaluation over 14 fixed cases for FraudGraph. Offline and free by default.
 
 Default run (`python -m evals.run_evals`):
-  - Blocks outbound non-loopback network connections ($0 guaranteed).
-  - Materializes the 14 golden cases (10 fraud rings across all 5 topologies, 1 noisy mixed
-    community, 3 zero-mule high-volume benign decoys) in a temporary DuckDB directory.
-  - Evaluates 4 distinct layers:
-      1. FastMCP graph-tools invariants & zero ground-truth leakage (14/14 cases)
-      2. Hardened verifier gate: 14 positive golden case files + 84 adversarial perturbations
-         (14 x 6 tamper/hallucination/arithmetic-error modes)
-      3. End-to-end ADK workflow + stdio FastMCP + durable SQLite HITL resume across all 3
-         actions (FREEZE -> approve, ENHANCED_MONITORING -> escalate, DISMISS -> reject)
-      4. Committed Stage 2 live `gemini-3.8-flash` trace audit (Run 1 pre-tool vs final stored)
+  - Blocks every network connection except loopback, so nothing can reach a paid API.
+  - Builds the 14 cases in a temporary DuckDB directory: two rings per injected fraud
+    topology, one noisy mixed community, and three legitimate high-volume decoys.
+  - Checks four things:
+      1. the graph tools' answers, and that no ground-truth label leaks (14 cases)
+      2. the verifier: accepts 14 correct case files, rejects 84 tampered ones
+         (6 kinds per case: invented IDs, edited rows, wrong sums and so on)
+      3. the full workflow with a scripted model, MCP over stdio and a SQLite session,
+         paused and resumed once per action (FREEZE -> approve,
+         ENHANCED_MONITORING -> escalate, DISMISS -> reject)
+      4. the committed traces of the two live `gemini-3.8-flash` runs
 
-Live run (`python -m evals.run_evals --live`):
-  - Enforces a hard spend gate: without `--confirm-spend`, prints the estimated token count
-    and USD cost and exits before opening any network connection.
+Live run (`python -m evals.run_evals --live`): without `--confirm-spend` it prints the
+estimated tokens and cost and exits before opening any connection.
 """
 
 from __future__ import annotations
@@ -464,41 +464,36 @@ def format_markdown_report(report: dict[str, Any]) -> str:
     wf_r = report["offline_workflow_hitl"]
     live_r = report["recorded_live_audit"]
     lines = [
-        "# FraudGraph Golden Evaluation Report",
+        "# FraudGraph evaluation report",
         "",
-        f"- **Mode:** `{report['mode']}` · **API spend:** `${report['spend_usd']:.2f}` "
-        f"· **Overall:** `{'PASS' if report['passed'] else 'FAIL'}`",
-        f"- **Golden dataset:** `{report['golden_cases_total']}` cases (10 fraud rings across "
-        "all 5 topologies, 1 noisy mixed community, 3 zero-mule high-volume benign decoys)",
+        f"- **Mode:** {report['mode']} · **API spend:** ${report['spend_usd']:.2f} "
+        f"· **Overall:** {'PASS' if report['passed'] else 'FAIL'}",
+        f"- **Cases:** {report['golden_cases_total']} (two rings per fraud topology, "
+        "one noisy mixed community, three legitimate decoys)",
         "",
-        "| Check / Capability | Result | Provenance |",
+        "| What is checked | Result | How |",
         "|---|---|---|",
-        f"| FastMCP graph-tools invariants & zero GT leakage | "
-        f"`{mcp_r['passed']}/{mcp_r['total']}` | `offline deterministic ($0)` |",
-        f"| Hardened verifier — valid golden case files accepted | "
-        f"`{ver_r['positive_passed']}/{ver_r['positive_total']}` | `offline deterministic ($0)` |",
-        f"| Hardened verifier — stored pattern & action from the summary block, not "
-        f"negated prose | "
-        f"`{ver_r['structured_extraction_passed']}/{ver_r['positive_total']}` | "
-        "`offline deterministic ($0)` |",
-        f"| Hardened verifier — adversarial corruptions rejected | "
-        f"`{ver_r['adversarial_rejected']}/{ver_r['adversarial_total']}` | "
-        "`offline deterministic ($0)` |",
-        f"| End-to-end ADK + stdio MCP + SQLite HITL resume (scripted model; all three "
-        f"decision paths) | "
-        f"`{wf_r['passed']}/{wf_r['total']}` | `offline deterministic ($0)` |",
-        f"| Live `{rfd.MODEL}` — all 3 FastMCP tools invoked | "
-        f"`{live_r['live_mcp_all_3_tools']}/{live_r['live_cases_evaluated']}` | "
-        "`verified live` (committed traces) |",
-        f"| Live `{rfd.MODEL}` — verifier pass pre `sum_transaction_amounts` | "
-        f"`{live_r['run1_pre_sum_tool_verified']}` "
-        f"(`{live_r['run1_arithmetic_errors_caught']}` arithmetic errors caught) | "
-        "`verified live` (Run 1 traces) |",
-        f"| Live `{rfd.MODEL}` — final verifier pass with `sum_transaction_amounts` | "
-        f"`{live_r['final_verified_live']}/{live_r['live_cases_evaluated']}` | "
-        "`verified live` (committed Demo Sample) |",
-        f"| Live `{rfd.MODEL}` — remaining 9 golden cases (5 fraud + 1 mixed + 3 decoys) | "
-        f"`0/{live_r['not_run_live_cases']}` run live | `not run live (offline only)` |",
+        f"| Graph tools return the expected cycles and devices, never ground-truth labels | "
+        f"{mcp_r['passed']}/{mcp_r['total']} | offline, $0 |",
+        f"| Verifier accepts the correct case file for each case | "
+        f"{ver_r['positive_passed']}/{ver_r['positive_total']} | offline, $0 |",
+        f"| Stored pattern and action come from the JSON summary, not the prose | "
+        f"{ver_r['structured_extraction_passed']}/{ver_r['positive_total']} | offline, $0 |",
+        f"| Verifier rejects tampered case files | "
+        f"{ver_r['adversarial_rejected']}/{ver_r['adversarial_total']} | offline, $0 |",
+        f"| Full workflow with a scripted model (MCP over stdio, pause, resume) | "
+        f"{wf_r['passed']}/{wf_r['total']} | offline, $0 |",
+        f"| Live `{rfd.MODEL}`: Investigator called all 3 MCP graph tools | "
+        f"{live_r['live_mcp_all_3_tools']}/{live_r['live_cases_evaluated']} | "
+        "live (committed traces) |",
+        f"| Live run 1: verifier passed, before the summing tool existed | "
+        f"{live_r['run1_pre_sum_tool_verified']} "
+        f"({live_r['run1_arithmetic_errors_caught']} sums wrong) | live (committed traces) |",
+        f"| After run 2 with `sum_transaction_amounts`: verified case files | "
+        f"{live_r['final_verified_live']}/{live_r['live_cases_evaluated']} | "
+        "live (committed Demo Sample) |",
+        "",
+        f"The other {live_r['not_run_live_cases']} cases have only been run offline.",
     ]
     return "\n".join(lines)
 

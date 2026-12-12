@@ -23,10 +23,10 @@ FraudGraph does two things about that:
    before an analyst sees it; the analyst approves, rejects or escalates — the
    agent never acts on its own.
 
-**Console:** runs locally out of the box over the committed DuckDB Demo Sample
-with zero credentials (`streamlit run app/console/streamlit_app.py`); deployed
-on Cloud Run for the July 2026 hackathon and since taken down (screenshots
-below and in `assets/screenshots/`).
+**Console:** runs locally over the committed Demo Sample (DuckDB), with no
+cloud account or API key (`streamlit run app/console/streamlit_app.py`). It was
+deployed on Cloud Run for the July 2026 hackathon and has since been taken down
+(screenshots below and in `assets/screenshots/`).
 
 Built solo for the Google Gen AI Academy APAC Cohort 2 hackathon, Problem
 Statement 2 (NVIDIA acceleration track).
@@ -69,7 +69,8 @@ fixed before the run and not tuned on ground truth.
 
 - **Repeatable:** at all three scales the notebook rebuilds the detection graph
   from scratch and reruns seeded Leiden; the partition and the flagged accounts
-  were identical both times.
+  were identical both times. Both runs happen in the same Colab session; I
+  haven't yet compared two separate sessions.
 - **10M and 20M are reported as compute benchmarks only.** The rule set before
   the run was to publish 10M/20M detection metrics only if both cleared
   precision 0.80; 10M came in at 0.76, so neither is quoted here (the measured
@@ -137,28 +138,34 @@ tools, and every cited ID, evidence row and ring total checked out. On the first
 the verifier still rejected four of five case files: the model had added up its own
 evidence amounts wrong (off by 0.08 to 80,050). The Case-File agent now gets an exact
 `sum_transaction_amounts` tool instead, and the rerun verified all four. The five
-verified case files and their sample decisions are in `data/demo_sample/`, with the
-traces of both runs in `data/demo_sample/live_run/` (about $1.47 of API usage).
+verified case files are in `data/demo_sample/`, with the traces of both runs in
+`data/demo_sample/live_run/`. Both runs together cost about $1.47, estimated from
+the recorded token counts. The decisions stored with them are placeholders: the run
+script approved each one as the agent recommended, so they show the resume path
+working, not an analyst's judgment.
 
 ## Evaluation (`evals/`)
 
-[evals/run_evals.py](evals/run_evals.py) evaluates 14 golden cases (10 fraud rings
-across all five injected topologies, 1 noisy 89-account mixed community containing an
-embedded 4-account loop, and 3 zero-mule high-volume benign decoy rings). By default it
-blocks external network sockets and runs at **$0**; `--live` enforces a hard
-`--confirm-spend` gate before making any API call.
+[evals/run_evals.py](evals/run_evals.py) runs 14 fixed test cases: two rings per
+injected fraud topology, one noisy 89-account community with a 4-account loop buried
+in it, and three busy but legitimate decoy rings with no mules. By default it blocks
+outside network connections and costs nothing; `--live` won't call the API unless
+you also pass `--confirm-spend`.
 
-| Check / Capability | Result | Provenance |
+| What is checked | Result | How |
 |---|---:|---|
-| FastMCP graph-tools invariants & zero GT leakage | `14/14` | `offline deterministic ($0)` |
-| Hardened verifier — valid golden case files accepted | `14/14` | `offline deterministic ($0)` |
-| Hardened verifier — stored pattern & action from the summary block, not negated prose | `14/14` | `offline deterministic ($0)` |
-| Hardened verifier — adversarial corruptions rejected (14 × 6 modes) | `84/84` | `offline deterministic ($0)` |
-| End-to-end ADK + stdio MCP + SQLite HITL resume (scripted model; exercises the `FREEZE` / `ENHANCED_MONITORING` / `DISMISS` decision paths, not agent judgment) | `3/3` | `offline deterministic ($0)` |
-| Live `gemini-3.8-flash` — all 3 FastMCP tools invoked | `5/5` | `verified live` (committed traces) |
-| Live `gemini-3.8-flash` — verifier pass before `sum_transaction_amounts` | `1/5` (`4` arithmetic errors caught) | `verified live` (Run 1 traces) |
-| Live `gemini-3.8-flash` — final verifier pass with `sum_transaction_amounts` | `5/5` | `verified live` (committed Demo Sample) |
-| Live `gemini-3.8-flash` — remaining 9 golden cases (5 secondary fraud + 1 mixed + 3 decoys) | `0/9` run live | `not run live (offline only)` |
+| Graph tools return the expected cycles and devices, never ground-truth labels | 14/14 | offline, $0 |
+| Verifier accepts the correct case file for each case | 14/14 | offline, $0 |
+| Stored pattern and action come from the JSON summary, not the prose (e.g. "not a SMURF") | 14/14 | offline, $0 |
+| Verifier rejects tampered case files (6 kinds of tampering per case) | 84/84 | offline, $0 |
+| Full workflow with a scripted model: MCP over stdio, pause, resume, decision stored, for each of `FREEZE` / `ENHANCED_MONITORING` / `DISMISS` | 3/3 | offline, $0 |
+| Live run: Investigator called all 3 MCP graph tools | 5/5 | live (committed traces) |
+| Live run 1: verifier passed, before the summing tool existed | 1/5 (4 sums wrong) | live (committed traces) |
+| After run 2 redid the four failures with `sum_transaction_amounts`: verified case files | 5/5 | live (committed Demo Sample) |
+
+The scripted-model test checks the plumbing, not the model's judgment. The other nine
+cases (the second ring of each topology, the noisy community and the decoys) have only
+been run offline, not against the live model.
 
 ## Data
 
@@ -187,23 +194,22 @@ records how it was built.
 
 ## Running it yourself
 
-**Zero-credential local demo (30 seconds — no GCP account, no API key):**
+**Local demo (no GCP account, no API key):**
 
 ```bash
 pip install -r requirements.txt
 streamlit run app/console/streamlit_app.py
 ```
 
-Zero-credential mode runs over the committed **Demo Sample (subset of 1M graph)** in
-DuckDB and covers browsing all four console tabs (including the five pre-generated
-verified case files), running the 10-check deterministic verifier, and executing the
-FastMCP graph-tools server. Generating *brand-new* AI case files requires configuring a
-live `GEMINI_API_KEY` (or Vertex AI credentials). Case files and decisions you record
-locally are saved to `data/local/` (gitignored) and shown alongside the committed ones,
-so the committed Demo Sample never changes.
+This runs over the committed **Demo Sample (subset of 1M graph)** in DuckDB. All four
+tabs work, including the five verified case files from the live run, the verifier's
+10 checks on each, and a preview of the `find_ring_cycles` graph tool. Generating a new
+case file needs `GEMINI_API_KEY` (or Vertex AI credentials). Case files and decisions
+you create locally go to `data/local/` (gitignored) and show up next to the committed
+ones; the Demo Sample itself is never modified.
 
 ```bash
-# Offline lint, tests, and 14-case golden evaluation suite ($0, zero network)
+# Lint, tests and the 14-case evaluation (offline, no API calls)
 pip install -r requirements-dev.txt
 ruff check . && pytest -q
 python -m evals.run_evals
@@ -231,7 +237,7 @@ SCALE=1m bash infra/load_bq.sh
 
 Deploying the console to Cloud Run is optional (the hackathon GCP resources —
 GCS bucket, BigQuery dataset, and Cloud Run service — were torn down after the
-event). The container defaults to zero-credential DuckDB mode (`docker build -t
+event). The container runs over the Demo Sample in DuckDB by default (`docker build -t
 fraudgraph . && docker run -p 8080:8080 fraudgraph`); to deploy against your
 own BigQuery + Vertex AI project from the repo root:
 
@@ -253,8 +259,8 @@ app/agents/                               ADK workflow, warehouse tools, verifie
 app/mcp_server/graph_tools.py             FastMCP graph-tools server (read-only, stdio)
 app/storage/backend.py                    DuckDB / BigQuery storage layer
 app/console/                              Streamlit analyst console + backend helpers
-evals/                                    14-case offline-first golden evaluation harness
-scripts/stage2_live_run.py                spend-approved live run for Demo Sample cases
+evals/                                    14-case evaluation (offline by default)
+scripts/stage2_live_run.py                the live agent run behind the Demo Sample case files
 infra/                                    BigQuery DDL + one-shot setup scripts
 assets/                                   architecture diagram, benchmark chart, screenshots
 tests/                                    offline pytest suite (no GPU / GCP / API spend)

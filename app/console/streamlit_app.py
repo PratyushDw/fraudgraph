@@ -1,13 +1,13 @@
 """FraudGraph analyst console — Streamlit app over DuckDB (Demo Sample) or BigQuery.
 
-Four tabs: overview KPIs, ring queue, ring detail (money-flow subgraph + FastMCP
-graph-tools preview + verified case file + deterministic verifier inspector + durable
-HITL decision resume) and the CPU-vs-GPU benchmark.
+Four tabs: overview, ring queue, ring detail (money-flow subgraph, a preview of the
+find_ring_cycles graph tool, the stored case file with its verifier checks, and the
+analyst decision that resumes a paused session) and the CPU-vs-GPU benchmark.
 
-By default (`FRAUDGRAPH_BACKEND=duckdb` or no `FRAUDGRAPH_PROJECT_ID`), every panel
-runs locally over the committed Demo Sample (`data/demo_sample/`) with zero credentials
-and zero network calls. Setting `GEMINI_API_KEY` (or Vertex AI credentials) enables the
-live "Generate fresh case file" button.
+By default (`FRAUDGRAPH_BACKEND=duckdb`, or no `FRAUDGRAPH_PROJECT_ID`) everything runs
+locally over the committed Demo Sample (`data/demo_sample/`), with no credentials and
+no network calls. With `GEMINI_API_KEY` (or Vertex AI credentials) set, the
+"Generate fresh case file" button runs the agents live.
 """
 
 from __future__ import annotations
@@ -54,11 +54,11 @@ st.caption(
 
 if connected and meta["backend"] == "duckdb":
     st.info(
-        f"**{meta['label']}** — zero-credential local mode (DuckDB). Browse pre-generated "
-        "verified case files, inspect deterministic verifier checks and FastMCP graph-tool "
-        "outputs across all four tabs; set `GEMINI_API_KEY` (or Vertex AI env vars) to "
-        "generate fresh live case files. Decisions you record here are saved to "
-        "`data/local/` (gitignored), never into the committed Demo Sample."
+        f"**{meta['label']}** — local mode (DuckDB), no credentials needed. Five rings "
+        "have verified case files from the live run; open them in Ring detail. To "
+        "generate new ones, set `GEMINI_API_KEY` (or the Vertex AI variables). Anything "
+        "you record here is saved to `data/local/` (gitignored), not to the committed "
+        "Demo Sample."
     )
 
 tab_overview, tab_queue, tab_detail, tab_bench = st.tabs(
@@ -84,7 +84,7 @@ with tab_overview:
         st.divider()
         left, right = st.columns(2)
         with left:
-            st.subheader("⚡ Acceleration headline")
+            st.subheader("⚡ GPU speedup")
             try:
                 bench_summary = helpers.summarize_benchmarks(
                     helpers.fetch_cold_benchmarks(backend=backend)
@@ -101,14 +101,15 @@ with tab_overview:
                         six_note = (f" All 6 stages incl. Louvain: GPU {head['gpu_6_s']:.1f}s "
                                     f"vs CPU {head['cpu_6_s']:.1f}s ({head['speedup_6']:.0f}×).")
                     st.caption(
-                        "Same Colab T4 VM, cold runs, latest run per scale (load, ETL, "
-                        "graph build, WCC, PageRank; Louvain excluded from headline due to "
-                        f"1M GPU singleton collapse).{six_note}"
+                        "Same Colab T4 VM, cold runs, latest run per scale. Stages: load, "
+                        "ETL, graph build, WCC, PageRank. Louvain is left out because "
+                        "cuGraph's Louvain merged nothing at 1M (every account its own "
+                        f"community), so its time isn't comparable.{six_note}"
                     )
                 else:
                     st.info("No paired CPU/GPU benchmark rows found.")
             except Exception as exc:  # noqa: BLE001
-                st.info(f"Benchmark headline pending: {exc}")
+                st.info(f"Benchmark figures unavailable: {exc}")
 
         with right:
             st.subheader("🎯 Detection quality vs ground truth")
@@ -119,10 +120,10 @@ with tab_overview:
                 m2.metric("Recall", f"{pr['recall']:.1%}")
                 if meta["is_demo_sample"]:
                     st.caption(
-                        f"Sample-only figure over the 22 Demo Sample rings (risk ≥ "
-                        f"{helpers.RISK_THRESHOLD}; rings were chosen for topology coverage, "
-                        "which inflates recall). Full seeded 1M graph: 77.3% precision, "
-                        "33.9% recall."
+                        f"Computed over the 22 Demo Sample rings only (risk ≥ "
+                        f"{helpers.RISK_THRESHOLD}). These rings were picked to cover every "
+                        "topology, which inflates recall. On the full seeded 1M graph: "
+                        "77.3% precision, 33.9% recall (synthetic data)."
                     )
                 else:
                     st.caption(
@@ -130,7 +131,7 @@ with tab_overview:
                         "scored against generator ground truth on synthetic data."
                     )
             except Exception as exc:  # noqa: BLE001
-                st.info(f"Precision/recall pending: {exc}")
+                st.info(f"Precision/recall unavailable: {exc}")
 
         st.divider()
         st.subheader("Recent analyst decisions")
@@ -346,10 +347,10 @@ with tab_detail:
                                     st.error(f"Could not record decision: {exc}")
                         elif not casefile_md:
                             st.info(
-                                "No pre-generated case file for this ring in the Demo Sample "
-                                "(5 representative rings carry live-verified case files). "
-                                "Set `GEMINI_API_KEY` and click *Generate* above to run the "
-                                "agents live."
+                                "No stored case file for this ring. Five Demo Sample rings "
+                                "(one per fraud topology) have one from the live run. Set "
+                                "`GEMINI_API_KEY` and click *Generate* above to run the "
+                                "agents on this ring."
                             )
         except Exception as exc:  # noqa: BLE001
             st.warning(f"Ring detail unavailable: {exc}")
@@ -376,11 +377,10 @@ with tab_bench:
                     plt.close(fig)
                 cc2.dataframe(bench_summary["table"], width="stretch", hide_index=True)
                 st.caption(
-                    "Methodology: latest cold run per scale (no multi-run double-counting) "
-                    "on the same Colab T4 VM (`SEED = 42`). Primary chart and 5-stage columns "
-                    "cover the 5 matched stages (load, ETL, graph build, WCC, PageRank); "
-                    "6-stage columns add Louvain (which collapsed to singletons on GPU at 1M). "
-                    "CPU baseline not run above 10M (exceeds Colab RAM)."
+                    "Latest cold run per scale on the same Colab T4 VM (`SEED = 42`). The "
+                    "chart and the 5-stage columns cover load, ETL, graph build, WCC and "
+                    "PageRank; the 6-stage columns add Louvain, which merged nothing on the "
+                    "GPU at 1M. The CPU baseline wasn't run at 20M (not enough Colab RAM)."
                 )
         except Exception as exc:  # noqa: BLE001
             st.warning(f"Benchmark unavailable: {exc}")

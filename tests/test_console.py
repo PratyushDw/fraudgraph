@@ -153,7 +153,7 @@ def test_reverify_persisted_cases_and_detect_evidence_wiping():
     assert {"structured_summary", "evidence_table"} <= set(wiped.failed())
 
 
-def test_zero_credential_console_renders_all_tabs_and_closes_figures():
+def test_local_console_renders_all_tabs_and_closes_figures():
     from streamlit.testing.v1 import AppTest
 
     plt.close("all")
@@ -164,8 +164,8 @@ def test_zero_credential_console_renders_all_tabs_and_closes_figures():
     infos = "\n".join(i.value for i in at.info)
     captions = "\n".join(c.value for c in at.caption)
     assert "Demo Sample (subset of 1M graph)" in infos
-    assert "zero-credential local mode (DuckDB)" in infos
-    assert "Sample-only figure over the 22 Demo Sample rings" in captions
+    assert "local mode (DuckDB), no credentials needed" in infos
+    assert "Computed over the 22 Demo Sample rings only" in captions
     assert "77.3% precision, 33.9% recall" in captions
 
     metrics = {m.label: (m.value, m.delta) for m in at.metric}
@@ -249,7 +249,7 @@ def test_console_live_generation_and_decision_flow_preserves_evidence(
     plt.close("all")
 
 
-def test_dockerfile_and_gcloudignore_support_zero_credential_duckdb():
+def test_dockerfile_and_gcloudignore_ship_only_the_duckdb_console():
     with open(f"{REPO}/Dockerfile", encoding="utf-8") as fh:
         dockerfile = fh.read()
     with open(f"{REPO}/.gcloudignore", encoding="utf-8") as fh:

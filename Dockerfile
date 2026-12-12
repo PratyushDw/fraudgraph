@@ -1,10 +1,11 @@
-# FraudGraph console container — zero-credential DuckDB Demo Sample by default.
-# Streamlit console + in-process ADK runner + stdio FastMCP graph-tools server.
+# FraudGraph console container. Serves the Streamlit console over the committed
+# Demo Sample (DuckDB) by default; the ADK agents and the graph-tools MCP server
+# (stdio) run inside the same container when a case file is generated.
 #
-# Local zero-credential demo:
 #   docker build -t fraudgraph . && docker run -p 8080:8080 fraudgraph
-# Add -e GEMINI_API_KEY=... for live case-file generation, or override
-# FRAUDGRAPH_BACKEND=bigquery + FRAUDGRAPH_PROJECT_ID for Cloud Run / BigQuery.
+#
+# Pass -e GEMINI_API_KEY=... to generate new case files, or set
+# FRAUDGRAPH_BACKEND=bigquery and FRAUDGRAPH_PROJECT_ID to use BigQuery.
 
 FROM python:3.11-slim
 

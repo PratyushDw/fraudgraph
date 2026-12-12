@@ -59,9 +59,11 @@ def test_offline_golden_suite_passes_at_zero_cost(eval_report):
 
 def test_markdown_report_tags_offline_vs_verified_live(eval_report):
     md = run_evals.format_markdown_report(eval_report)
-    assert "offline deterministic ($0)" in md
-    assert "verified live" in md
-    assert "not run live (offline only)" in md
+    rows = [ln for ln in md.splitlines() if ln.startswith("| ") and "---" not in ln][1:]
+    assert len(rows) == 8
+    assert all(ln.endswith("| offline, $0 |") or "| live (committed" in ln for ln in rows)
+    assert sum("| live (committed" in ln for ln in rows) == 3
+    assert "The other 9 cases have only been run offline." in md
 
 
 def test_live_flag_enforces_hard_spend_gate_without_network(capsys):

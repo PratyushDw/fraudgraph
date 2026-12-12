@@ -1,21 +1,12 @@
-# Keep the Cloud Build upload small: the container only needs
-# Dockerfile, requirements.txt, app/, and data/demo_sample/.
-.*
-*.md
-*.pdf
+# Cloud Build upload: only what the Dockerfile copies (allowlist).
+*
+!Dockerfile
+!requirements.txt
+!app/
+!app/**
+!data/
 data/*
 !data/demo_sample/
 !data/demo_sample/**
-notebooks/
-Reference_Docs/
-generator/
-infra/
-assets/
-benchmarks/
-evals/
-scripts/
-tests/
-__pycache__/
+**/__pycache__/
 *.pyc
-venv/
-*.code-workspace
